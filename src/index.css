@@ -1396,14 +1396,14 @@ textarea.sticky::placeholder {
 
 /* 画面の下のナビの真上の広告（adsense.ts に AdSense の ID を入れた時だけ表示される。届かない間は高さ0） */
 .ad-banner {
-  max-height: 100px;
+  max-height: 50px;
   text-align: center;
   overflow: hidden;
 }
 
 .ad-banner ins {
   display: block;
-  max-height: 100px;
+  max-height: 50px;
 }
 
 /* 下のナビゲーション（広告 + ボタン 5 つ）。広告は、表示される時だけ場所を取る */
