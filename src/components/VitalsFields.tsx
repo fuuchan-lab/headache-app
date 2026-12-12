@@ -1,6 +1,8 @@
 import type { MessageKey } from '../i18n/messages.ts'
 import { useI18n } from '../i18n/useI18n.ts'
+import type { VitalKind } from '../vitalKinds.ts'
 import type { VitalsInput, VitalsParse } from '../vitals.ts'
+import { VitalIcon } from './VitalIcon.tsx'
 
 interface Props {
   value: VitalsInput
@@ -10,9 +12,12 @@ interface Props {
 /** 血圧（最高・最低）・脈拍・SpO2・体温・体重の入力欄。体調の記録・編集で共通。どれも任意 */
 export function VitalsFields({ value, onChange }: Props) {
   const { t } = useI18n()
-  const field = (key: keyof VitalsInput, label: MessageKey, placeholder: string, decimal = false) => (
-    <label className="field grow">
-      {t(label)}
+  const field = (key: VitalKind, label: MessageKey, placeholder: string, decimal = false) => (
+    <label className={`field grow vital-field vital-${key}`}>
+      <span className="vital-label">
+        <VitalIcon kind={key} />
+        {t(label)}
+      </span>
       <input
         type="text"
         inputMode={decimal ? 'decimal' : 'numeric'}

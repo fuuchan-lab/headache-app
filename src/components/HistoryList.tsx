@@ -1,12 +1,13 @@
 import { useMemo, useState } from 'react'
-import { formatDateTime, tabletsLabel, vitalsLabel } from '../format.ts'
+import { formatDateTime, tabletsLabel } from '../format.ts'
 import { useI18n } from '../i18n/useI18n.ts'
 import { localizeMedicineName } from '../medicineNames.ts'
 import { colorFor, type Medicine } from '../settings.ts'
-import { LEVEL_COLORS, VITALS_COLOR, type AppRecord, type UserRecord } from '../types.ts'
+import { LEVEL_COLORS, type AppRecord, type UserRecord } from '../types.ts'
 import { PillIcon } from './PillIcon.tsx'
 import { RecordEditor } from './RecordEditor.tsx'
 import { RecordPhoto } from './RecordPhoto.tsx'
+import { VitalsSummary } from './VitalsSummary.tsx'
 
 interface Props {
   records: AppRecord[]
@@ -66,10 +67,9 @@ export function HistoryList({ records, medicines, onUpdate, onRemove }: Props) {
                 {r.pressure !== null && <span className="muted">　{r.pressure.toFixed(1)} hPa</span>}
               </p>
             ) : r.type === 'vitals' ? (
-              <p>
-                <span className="dot" style={{ background: VITALS_COLOR }} />
-                {vitalsLabel(r, t)}
-                {r.pressure !== null && <span className="muted">　{r.pressure.toFixed(1)} hPa</span>}
+              <p className="vitals-line">
+                <VitalsSummary values={r} />
+                {r.pressure !== null && <span className="muted">{r.pressure.toFixed(1)} hPa</span>}
               </p>
             ) : (
               <>

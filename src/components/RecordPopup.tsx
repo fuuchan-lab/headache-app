@@ -2,9 +2,10 @@ import { useEffect } from 'react'
 import { formatDateTime, recordTitle } from '../format.ts'
 import { useI18n } from '../i18n/useI18n.ts'
 import { colorFor, type Medicine } from '../settings.ts'
-import { LEVEL_COLORS, VITALS_COLOR, type UserRecord } from '../types.ts'
+import { LEVEL_COLORS, type UserRecord } from '../types.ts'
 import { PillIcon } from './PillIcon.tsx'
 import { RecordPhoto } from './RecordPhoto.tsx'
+import { VitalsSummary } from './VitalsSummary.tsx'
 
 interface Props {
   record: UserRecord
@@ -45,17 +46,22 @@ export function RecordPopup({ record, medicines, onClose }: Props) {
           </button>
         </div>
         <p className="muted">{formatDateTime(record.ts, lang)}</p>
-        <p className="med-name">
-          {record.type === 'headache' ? (
-            <span className="dot" style={{ background: LEVEL_COLORS[record.level] }} />
-          ) : record.type === 'vitals' ? (
-            <span className="dot" style={{ background: VITALS_COLOR }} />
-          ) : (
-            <PillIcon color={colorFor(medicines, record.name)} size={20} />
-          )}
-          {recordTitle(record, t, lang)}
-          {record.pressure !== null && <span className="muted">　{record.pressure.toFixed(1)} hPa</span>}
-        </p>
+        {record.type === 'vitals' ? (
+          <p className="vitals-line">
+            <VitalsSummary values={record} />
+            {record.pressure !== null && <span className="muted">{record.pressure.toFixed(1)} hPa</span>}
+          </p>
+        ) : (
+          <p className="med-name">
+            {record.type === 'headache' ? (
+              <span className="dot" style={{ background: LEVEL_COLORS[record.level] }} />
+            ) : (
+              <PillIcon color={colorFor(medicines, record.name)} size={20} />
+            )}
+            {recordTitle(record, t, lang)}
+            {record.pressure !== null && <span className="muted">　{record.pressure.toFixed(1)} hPa</span>}
+          </p>
+        )}
         {record.note && <p className="sticky-note">{record.note}</p>}
         {photoId && <RecordPhoto id={photoId} className="popup-photo" />}
         {!record.note && !photoId && <p className="muted">{t('popup.empty')}</p>}

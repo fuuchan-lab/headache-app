@@ -20,6 +20,13 @@
   --gear-dark: #0b5c55;
   --gear-hole-light: #4b5563;
   --gear-hole-dark: #111827;
+  /* 体調の項目ごとの色（vitalKinds.ts の VITAL_COLORS と同じ） */
+  --vital-systolic: #dc2626;
+  --vital-diastolic: #2563eb;
+  --vital-pulse: #be185d;
+  --vital-spo2: #0e7490;
+  --vital-temperature: #c2410c;
+  --vital-weight: #7c3aed;
   color-scheme: light dark;
   font-family: system-ui, -apple-system, 'Segoe UI', 'Hiragino Sans', 'Noto Sans JP', sans-serif;
 }
@@ -53,6 +60,12 @@
   --gear-dark: #0f766e;
   --gear-hole-light: #94a3b8;
   --gear-hole-dark: #0b1220;
+  --vital-systolic: #f87171;
+  --vital-diastolic: #60a5fa;
+  --vital-pulse: #f472b6;
+  --vital-spo2: #22d3ee;
+  --vital-temperature: #fb923c;
+  --vital-weight: #a78bfa;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -78,6 +91,12 @@
     --gear-dark: #0f766e;
     --gear-hole-light: #94a3b8;
     --gear-hole-dark: #0b1220;
+    --vital-systolic: #f87171;
+    --vital-diastolic: #60a5fa;
+    --vital-pulse: #f472b6;
+    --vital-spo2: #22d3ee;
+    --vital-temperature: #fb923c;
+    --vital-weight: #a78bfa;
   }
 }
 
@@ -1608,6 +1627,68 @@ textarea.sticky::placeholder {
 
 .vitals-photo p {
   margin: 0;
+}
+
+/* 体調の項目ごとのアイコンと色。.vital-<項目> の中では --vital がその項目の色になる */
+.vital-systolic {
+  --vital: var(--vital-systolic);
+}
+.vital-diastolic {
+  --vital: var(--vital-diastolic);
+}
+.vital-pulse {
+  --vital: var(--vital-pulse);
+}
+.vital-spo2 {
+  --vital: var(--vital-spo2);
+}
+.vital-temperature {
+  --vital: var(--vital-temperature);
+}
+.vital-weight {
+  --vital: var(--vital-weight);
+}
+
+.vital-icon {
+  flex: none;
+}
+
+.vital-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--vital);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* 入力した値も項目の色にし、左の帯で見分けやすくする */
+.vital-field input {
+  color: var(--vital);
+  font-weight: 700;
+  border-left: 4px solid var(--vital);
+}
+
+.vitals-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+.vitals-chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+.vital-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--vital);
+  font-weight: 700;
+  white-space: nowrap;
 }
 
 .ocr-text {

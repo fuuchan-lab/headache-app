@@ -51,9 +51,6 @@ export type UserRecord = HeadacheRecord | MedicationRecord | VitalsRecord
 
 export type AppRecord = UserRecord | PressureRecord
 
-/** 体調の記録の色（履歴・詳細の丸） */
-export const VITALS_COLOR = '#ec4899'
-
 export interface PhotoRecord {
   id: string
   blob: Blob

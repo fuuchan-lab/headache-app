@@ -144,8 +144,8 @@ export const ja = {
 
   // 体調の記録（血圧・脈拍・体温・体重）
   'vitals.title': '体調を記録（血圧・SpO2・体温・体重）',
-  'vitals.systolic': '血圧 最高（上）',
-  'vitals.diastolic': '最低（下）',
+  'vitals.systolic': '最高血圧',
+  'vitals.diastolic': '最低血圧',
   'vitals.pulse': '脈拍',
   'vitals.spo2': 'SpO2（%）',
   'vitals.temperature': '体温（℃）',
@@ -213,6 +213,8 @@ export const ja = {
   'history.confirmDelete': 'この記録を削除しますか？',
   'history.headache': '頭痛 {level}（{label}）',
   'history.bloodPressure': '血圧 {sys}/{dia} mmHg',
+  'history.systolic': '最高血圧 {n}',
+  'history.diastolic': '最低血圧 {n}',
   'history.pulse': '脈拍 {n}',
   'history.spo2': 'SpO2 {n}%',
   'history.temperature': '体温 {n}℃',
@@ -488,7 +490,7 @@ export const en: Record<MessageKey, string> = {
   'tablets.other': '{n} tablets',
 
   'vitals.title': 'Log vitals (BP, SpO2, temperature, weight)',
-  'vitals.systolic': 'BP systolic',
+  'vitals.systolic': 'Systolic',
   'vitals.diastolic': 'Diastolic',
   'vitals.pulse': 'Pulse',
   'vitals.spo2': 'SpO2 (%)',
@@ -556,6 +558,8 @@ export const en: Record<MessageKey, string> = {
   'history.confirmDelete': 'Delete this record?',
   'history.headache': 'Headache {level} ({label})',
   'history.bloodPressure': 'BP {sys}/{dia} mmHg',
+  'history.systolic': 'SYS {n}',
+  'history.diastolic': 'DIA {n}',
   'history.pulse': 'pulse {n}',
   'history.spo2': 'SpO2 {n}%',
   'history.temperature': '{n}°C',

@@ -2,11 +2,14 @@
 import type { Lang, TFn } from './i18n/context.ts'
 import { localizeMedicineName } from './medicineNames.ts'
 import type { AppRecord } from './types.ts'
+import { VITAL_COLORS, VITAL_KINDS, type VitalKind } from './vitalKinds.ts'
 
 interface Cell {
   value: string | number | Date
   format?: string
   fontWeight?: 'bold'
+  /** 文字の色 */
+  color?: string
   backgroundColor?: string
   align?: 'left' | 'center' | 'right'
   wrap?: boolean
@@ -115,6 +118,11 @@ export function recordsSheet(records: AppRecord[], t: TFn, lang: Lang = 'ja'): S
   }
 }
 
+/** 体調の項目のセルの文字を、アプリと同じ項目の色にする */
+function colored(kind: VitalKind, cell: Cell | null): Cell | null {
+  return cell && { ...cell, color: VITAL_COLORS[kind] }
+}
+
 /** 付箋メモは複数行のことがあるので、セルの中で折り返して表示する */
 function note(value: string): Cell | null {
   return value === '' ? null : { value, wrap: true, alignVertical: 'top' }
@@ -127,35 +135,37 @@ export function vitalsSheet(records: AppRecord[], t: TFn): SheetContent {
     .sort((a, b) => a.ts - b.ts)
     .map((r): Row => [
       when(r.ts),
-      num(r.systolic),
-      num(r.diastolic),
-      num(r.pulse),
-      num(r.spo2),
-      num(r.temperature, '0.0'),
-      num(r.weight, '0.0'),
+      colored('systolic', num(r.systolic)),
+      colored('diastolic', num(r.diastolic)),
+      colored('pulse', num(r.pulse)),
+      colored('spo2', num(r.spo2)),
+      colored('temperature', num(r.temperature, '0.0')),
+      colored('weight', num(r.weight, '0.0')),
       num(r.pressure, '0.0'),
       note(r.note),
       num(r.lat, '0.0000'),
       num(r.lon, '0.0000'),
     ])
 
+  const head = header([
+    t('xlsx.colTime'),
+    t('xlsx.colSystolic'),
+    t('xlsx.colDiastolic'),
+    t('xlsx.colPulse'),
+    t('xlsx.colSpo2'),
+    t('xlsx.colTemperature'),
+    t('xlsx.colWeight'),
+    t('xlsx.colPressure'),
+    t('xlsx.colNote'),
+    t('xlsx.colLat'),
+    t('xlsx.colLon'),
+  ])
+  VITAL_KINDS.forEach((kind, i) => {
+    head[i + 1] = colored(kind, head[i + 1])
+  })
+
   return {
-    data: [
-      header([
-        t('xlsx.colTime'),
-        t('xlsx.colSystolic'),
-        t('xlsx.colDiastolic'),
-        t('xlsx.colPulse'),
-        t('xlsx.colSpo2'),
-        t('xlsx.colTemperature'),
-        t('xlsx.colWeight'),
-        t('xlsx.colPressure'),
-        t('xlsx.colNote'),
-        t('xlsx.colLat'),
-        t('xlsx.colLon'),
-      ]),
-      ...rows,
-    ],
+    data: [head, ...rows],
     columns: [
       { width: 18 },
       { width: 14 },
