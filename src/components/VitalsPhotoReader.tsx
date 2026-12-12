@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { loadAiKey } from '../aiKeyStore.ts'
 import { useI18n } from '../i18n/useI18n.ts'
 import { shrinkImage } from '../image.ts'
+import { VitalsLiveScan } from './VitalsLiveScan.tsx'
 import { hasAnyValue, type VitalsReading } from '../scan/vitalsReading.ts'
 import type { VitalsValues } from '../vitals.ts'
 
@@ -26,6 +27,8 @@ export function VitalsPhotoReader({ onRead }: Props) {
   const [state, setState] = useState<State>({ status: 'idle' })
   const [showText, setShowText] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
+  const [live, setLive] = useState(false)
+  const canLive = typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getUserMedia
 
   const readLocally = async (photo: Blob): Promise<VitalsReading> => {
     setState({ status: 'busy', via: 'local', progress: null })
@@ -90,6 +93,20 @@ export function VitalsPhotoReader({ onRead }: Props) {
           e.target.value = ''
         }}
       />
+      {canLive && (
+        <button className="secondary" disabled={busy} onClick={() => setLive(true)}>
+          {t('vitals.live')}
+        </button>
+      )}
+      {live && (
+        <VitalsLiveScan
+          onRead={(values) => {
+            onRead(values)
+            setState({ status: 'done', via: 'local', text: '', found: true, aiProblem: null })
+          }}
+          onClose={() => setLive(false)}
+        />
+      )}
       {state.status === 'idle' && <p className="muted small">{t(loadAiKey() ? 'vitals.photoHintAi' : 'vitals.photoHintLocal')}</p>}
       {busy && (
         <p className="muted small" role="status">
