@@ -303,7 +303,6 @@ export const ja = {
     '記録を Excel ファイル・服薬の写真・データ（JSON）にして、まとめて書き出します。Google ドライブの「{folder}」フォルダーに、書き出しごとのフォルダーを作って保存するか、この端末に ZIP でダウンロードできます。',
   'export.button': 'Google ドライブに保存',
   'export.download': 'この端末にダウンロード（ZIP）',
-  'export.busy': '書き出し中…',
   'export.needLogin': 'Google ドライブに保存するには、ログインしてください（右上の「ログイン」）。',
   'export.noRecords': '書き出す記録がまだありません。',
   'export.done': '保存しました: {name}',
@@ -318,7 +317,6 @@ export const ja = {
   'import.pickFolder': '読み込む書き出しのフォルダーを選ぶ',
   'import.noFolders': 'ドライブに書き出したフォルダーがまだありません。',
   'import.button': '読み込む',
-  'import.busy': '読み込み中…',
   'import.done': '{n}件の記録を読み込みました（服薬の写真 {photos}枚）。',
   'import.noData':
     '読み込めるデータ（headache-data.json）が見つかりません。このアプリから書き出したフォルダー・ZIP・Excel を選んでください。',
@@ -346,6 +344,15 @@ export const ja = {
   'xlsx.typeHeadache': '頭痛',
   'xlsx.typeMedication': '服薬',
   'xlsx.photoYes': '有',
+  // Google ドライブやファイルの重い処理を待っている間の文言（砂時計の表示用）
+  'loading.connecting': 'Google に接続しています…',
+  'loading.initialLoad': 'Google ドライブから記録を読み込んでいます…',
+  'loading.syncing': 'Google ドライブと同期しています…',
+  'loading.exportDrive': 'Excel を作って Google ドライブに保存しています。この画面のままお待ちください…',
+  'loading.exportDevice': 'ZIP ファイルを作っています。この画面のままお待ちください…',
+  'loading.listFolders': 'Google ドライブのフォルダーを読み込んでいます…',
+  'loading.importDrive': 'Google ドライブから読み込んでいます。この画面のままお待ちください…',
+  'loading.importFile': 'ファイルを読み込んでいます。この画面のままお待ちください…',
 } as const
 
 export type MessageKey = keyof typeof ja
@@ -645,7 +652,6 @@ export const en: Record<MessageKey, string> = {
     'Bundles your records as an Excel file, medicine photos and data (JSON). Save it to a new folder inside the "{folder}" folder in Google Drive, or download it to this device as a ZIP.',
   'export.button': 'Save to Google Drive',
   'export.download': 'Download to this device (ZIP)',
-  'export.busy': 'Exporting…',
   'export.needLogin': 'Log in with Google to save to Google Drive (the "Log in" button at the top right).',
   'export.noRecords': 'There are no records to export yet.',
   'export.done': 'Saved: {name}',
@@ -660,7 +666,6 @@ export const en: Record<MessageKey, string> = {
   'import.pickFolder': 'Choose the export folder to import',
   'import.noFolders': 'There are no exported folders in Google Drive yet.',
   'import.button': 'Import',
-  'import.busy': 'Importing…',
   'import.done': 'Imported {n} records ({photos} medication photos).',
   'import.noData':
     'No importable data (headache-data.json) was found. Choose a folder, ZIP or Excel file exported from this app.',
@@ -688,4 +693,12 @@ export const en: Record<MessageKey, string> = {
   'xlsx.typeHeadache': 'Headache',
   'xlsx.typeMedication': 'Medication',
   'xlsx.photoYes': 'Yes',
+  'loading.connecting': 'Connecting to Google…',
+  'loading.initialLoad': 'Loading your records from Google Drive…',
+  'loading.syncing': 'Syncing with Google Drive…',
+  'loading.exportDrive': 'Creating the Excel file and saving it to Google Drive. Please stay on this screen…',
+  'loading.exportDevice': 'Creating the ZIP file. Please stay on this screen…',
+  'loading.listFolders': 'Loading folders from Google Drive…',
+  'loading.importDrive': 'Importing from Google Drive. Please stay on this screen…',
+  'loading.importFile': 'Reading the file. Please stay on this screen…',
 }

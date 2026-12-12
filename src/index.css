@@ -1700,3 +1700,35 @@ textarea.sticky::placeholder {
   white-space: pre-wrap;
   word-break: break-all;
 }
+
+/* Google ドライブなどの処理を待っている間の表示（砂時計＋何をしているか）。色は .banner-info のものを使う */
+.loading-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: default;
+  font-weight: 600;
+}
+
+.hourglass {
+  display: inline-block;
+  font-size: 1.2rem;
+  animation: hourglass-turn 1.6s ease-in-out infinite;
+}
+
+@keyframes hourglass-turn {
+  0%,
+  40% {
+    transform: rotate(0deg);
+  }
+  90%,
+  100% {
+    transform: rotate(180deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hourglass {
+    animation: none;
+  }
+}
