@@ -1,0 +1,56 @@
+{
+  "packageId": "net.doitmyself.headachelog.paid",
+  "host": "headache.doitmyself.net",
+  "name": "頭痛ログ",
+  "launcherName": "頭痛ログ",
+  "display": "standalone",
+  "themeColor": "#0f766e",
+  "themeColorDark": "#0f766e",
+  "navigationColor": "#0f766e",
+  "navigationColorDark": "#0f766e",
+  "navigationDividerColor": "#0f766e",
+  "navigationDividerColorDark": "#0f766e",
+  "backgroundColor": "#f4f7f6",
+  "enableNotifications": false,
+  "startUrl": "/",
+  "iconUrl": "https://headache.doitmyself.net/icon-512.png",
+  "maskableIconUrl": "https://headache.doitmyself.net/icon-maskable-512.png",
+  "splashScreenFadeOutDuration": 300,
+  "signingKey": {
+    "path": "C:/Users/user/.bubblewrap/keys/headache-upload.keystore",
+    "alias": "headache"
+  },
+  "appVersionName": "1.0.0",
+  "appVersionCode": 1,
+  "shortcuts": [],
+  "generatorApp": "bubblewrap-cli",
+  "webManifestUrl": "https://headache.doitmyself.net/manifest.webmanifest",
+  "fallbackType": "customtabs",
+  "features": {
+    "locationDelegation": {
+      "enabled": true
+    }
+  },
+  "alphaDependencies": {
+    "enabled": false
+  },
+  "enableSiteSettingsShortcut": true,
+  "isChromeOSOnly": false,
+  "isMetaQuest": false,
+  "fullScopeUrl": "https://headache.doitmyself.net/",
+  "minSdkVersion": 24,
+  "orientation": "portrait",
+  "fingerprints": [
+    {
+      "name": "upload",
+      "value": "EA:CB:11:EC:AA:A7:27:20:16:32:D4:AE:EA:CB:41:10:4A:3C:37:4F:B1:E9:F7:87:05:36:37:6B:D2:43:A4:62"
+    }
+  ],
+  "additionalTrustedOrigins": [],
+  "retainedBundles": [],
+  "protocolHandlers": [],
+  "fileHandlers": [],
+  "launchHandlerClientMode": "",
+  "displayOverride": [],
+  "appVersion": "1.0.0"
+}
