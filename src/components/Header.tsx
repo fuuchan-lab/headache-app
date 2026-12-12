@@ -6,6 +6,7 @@ import { useI18n } from '../i18n/useI18n.ts'
 import { useOnline } from '../hooks/useOnline.ts'
 import { GearIcon } from './GearIcon.tsx'
 import { GoogleLogo } from './GoogleLogo.tsx'
+import { LoadingBanner } from './LoadingBanner.tsx'
 import { driveConfig } from '../drive.ts'
 
 interface Props {
@@ -150,9 +151,14 @@ function AccountModal({ account, sync, unsyncedCount, onClose, onSwitch, onSignO
         </div>
         <p>{account.email ?? account.name ?? t('account.fallback')}</p>
         <p className="muted">{t('account.storage', { folder: driveConfig.folderName })}</p>
-        <p className={sync.status === 'error' ? 'error' : 'muted'} role="status">
-          {syncText(sync, unsyncedCount, t, LOCALES[lang])}
-        </p>
+        {/* 同期中は砂時計で知らせる（終われば成功・失敗の文言に戻る） */}
+        {sync.status === 'syncing' ? (
+          <LoadingBanner what="syncing" />
+        ) : (
+          <p className={sync.status === 'error' ? 'error' : 'muted'} role="status">
+            {syncText(sync, unsyncedCount, t, LOCALES[lang])}
+          </p>
+        )}
         {sync.status === 'error' && sync.error && (
           <p className="muted small">
             {t('err.detail')}: {sync.error}

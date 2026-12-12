@@ -9,6 +9,7 @@ import type { Medicine } from '../settings.ts'
 import { applyTheme, loadTheme, saveTheme, type ThemePreference } from '../theme.ts'
 import type { AppRecord } from '../types.ts'
 import { AiCard } from './AiCard.tsx'
+import { LoadingBanner } from './LoadingBanner.tsx'
 import { MedicineEditor, type EditResult } from './MedicineEditor.tsx'
 import { PillIcon } from './PillIcon.tsx'
 
@@ -30,7 +31,8 @@ interface Props {
 
 type ExportState =
   | { status: 'idle' }
-  | { status: 'busy' }
+  /** to: 保存先（Google ドライブ／この端末）。待っている間の文言を分ける */
+  | { status: 'busy'; to: 'drive' | 'device' }
   | { status: 'done'; name: string; id?: string; isFolder?: boolean }
   | { status: 'error'; detail: string }
 
@@ -38,7 +40,8 @@ type ImportState =
   | { status: 'idle' }
   | { status: 'loadingFolders' }
   | { status: 'pickFolder'; folders: DriveFolder[] }
-  | { status: 'busy' }
+  /** from: 読み込み元（Google ドライブ／この端末のファイル）。待っている間の文言を分ける */
+  | { status: 'busy'; from: 'drive' | 'file' }
   | { status: 'done'; result: ImportResult }
   /** missing: 読み込めるデータが無いファイル・フォルダーだった */
   | { status: 'error'; missing?: boolean; detail?: string }
@@ -70,7 +73,7 @@ export function SettingsPage({ medicines, onAdd, onEdit, onRemove, onMove, recor
   }
 
   const runExport = async (to: 'drive' | 'device') => {
-    setExp({ status: 'busy' })
+    setExp({ status: 'busy', to })
     try {
       // Excel 出力のライブラリは、使う時だけ読み込む
       const { exportToDrive, exportToDevice } = await import('../exportExcel.ts')
@@ -82,8 +85,8 @@ export function SettingsPage({ medicines, onAdd, onEdit, onRemove, onMove, recor
     }
   }
 
-  const finishImport = async (run: () => Promise<ImportResult>) => {
-    setImp({ status: 'busy' })
+  const finishImport = async (from: 'drive' | 'file', run: () => Promise<ImportResult>) => {
+    setImp({ status: 'busy', from })
     try {
       const result = await run()
       setImp({ status: 'done', result })
@@ -240,7 +243,7 @@ export function SettingsPage({ medicines, onAdd, onEdit, onRemove, onMove, recor
             disabled={!loggedIn || noRecords || exp.status === 'busy'}
             onClick={() => void runExport('drive')}
           >
-            {exp.status === 'busy' ? t('export.busy') : t('export.button')}
+            {t('export.button')}
           </button>
           <button
             className="secondary"
@@ -250,6 +253,7 @@ export function SettingsPage({ medicines, onAdd, onEdit, onRemove, onMove, recor
             {t('export.download')}
           </button>
         </div>
+        {exp.status === 'busy' && <LoadingBanner what={exp.to === 'drive' ? 'exportDrive' : 'exportDevice'} />}
         {!loggedIn && <p className="muted">{t('export.needLogin')}</p>}
         {noRecords && <p className="muted">{t('export.noRecords')}</p>}
         {exp.status === 'done' && (
@@ -294,9 +298,12 @@ export function SettingsPage({ medicines, onAdd, onEdit, onRemove, onMove, recor
             disabled={!loggedIn || imp.status === 'busy' || imp.status === 'loadingFolders'}
             onClick={() => void loadDriveFolders()}
           >
-            {imp.status === 'loadingFolders' ? t('import.busy') : t('import.fromDrive')}
+            {t('import.fromDrive')}
           </button>
-          <button className="secondary" disabled={imp.status === 'busy'} onClick={() => fileRef.current?.click()}>
+          <button
+            className="secondary"
+            disabled={imp.status === 'busy' || imp.status === 'loadingFolders'}
+            onClick={() => fileRef.current?.click()}>
             {t('import.fromDevice')}
           </button>
         </div>
@@ -307,7 +314,7 @@ export function SettingsPage({ medicines, onAdd, onEdit, onRemove, onMove, recor
           hidden
           onChange={(e) => {
             const file = e.target.files?.[0]
-            if (file) void finishImport(() => importFromFile(file))
+            if (file) void finishImport('file', () => importFromFile(file))
             e.target.value = ''
           }}
         />
@@ -326,13 +333,14 @@ export function SettingsPage({ medicines, onAdd, onEdit, onRemove, onMove, recor
                     </option>
                   ))}
                 </select>
-                <button className="primary" onClick={() => void finishImport(() => importFromDriveFolder(pickedFolder))}>
+                <button className="primary" onClick={() => void finishImport('drive', () => importFromDriveFolder(pickedFolder))}>
                   {t('import.button')}
                 </button>
               </div>
             </label>
           ))}
-        {imp.status === 'busy' && <p className="muted small">{t('import.busy')}</p>}
+        {imp.status === 'loadingFolders' && <LoadingBanner what="listFolders" />}
+        {imp.status === 'busy' && <LoadingBanner what={imp.from === 'drive' ? 'importDrive' : 'importFile'} />}
         {imp.status === 'done' && (
           <p className="ok" role="status">
             {t('import.done', { n: imp.result.imported, photos: imp.result.photos })}

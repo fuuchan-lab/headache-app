@@ -5,6 +5,7 @@ import { Header } from './components/Header.tsx'
 import { HeadacheForm } from './components/HeadacheForm.tsx'
 import type { EditResult } from './components/MedicineEditor.tsx'
 import { HistoryList } from './components/HistoryList.tsx'
+import { LoadingBanner } from './components/LoadingBanner.tsx'
 import { MedicationForm } from './components/MedicationForm.tsx'
 import { PressureCard } from './components/PressureCard.tsx'
 import { SettingsPage } from './components/SettingsPage.tsx'
@@ -112,6 +113,13 @@ export default function App() {
         sync={sync}
         unsyncedCount={unsyncedCount}
       />
+
+      {/* ログインの接続中と、ログイン後に初めてドライブから記録を読み込む間は、砂時計で待ってもらう（失敗したら消える） */}
+      {auth.connecting ? (
+        <LoadingBanner what="connecting" />
+      ) : (
+        sync.status === 'syncing' && sync.lastSyncAt === null && <LoadingBanner what="initialLoad" />
+      )}
 
       {/* 電波がない場所でも記録できることを伝える。ネットにつながると自動で同期する */}
       {!online && (

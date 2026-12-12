@@ -50,10 +50,11 @@ export function useSync(
     }
   }, [reload, onSynced])
 
-  // ログイン直後に同期
+  // ログイン直後に同期。ログアウトしたら、次のログインで最初の読み込みを砂時計で知らせるため、前回の同期時刻を消す
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     if (loggedIn) void run()
+    else setLastSyncAt(null)
   }, [loggedIn, run])
 
   // 未同期の記録や薬の設定の変更ができたら、少し待ってからまとめて同期
