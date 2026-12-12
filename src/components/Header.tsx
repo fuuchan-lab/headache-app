@@ -4,7 +4,6 @@ import type { SyncState } from '../hooks/useSync.ts'
 import { LOCALES, type TFn } from '../i18n/context.ts'
 import { useI18n } from '../i18n/useI18n.ts'
 import { useOnline } from '../hooks/useOnline.ts'
-import { GearIcon } from './GearIcon.tsx'
 import { GoogleLogo } from './GoogleLogo.tsx'
 import { LoadingBanner } from './LoadingBanner.tsx'
 import { driveConfig } from '../drive.ts'
@@ -17,7 +16,7 @@ interface Props {
   unsyncedCount: number
 }
 
-/** アプリ名・設定ボタン（設定の画面では「戻る」）・Googleログインボタン。ヘルプは、設定の中と下のナビにある */
+/** アプリ名・Googleログインボタン（設定の画面では「戻る」も）。設定とヘルプは下のメニューにある */
 export function Header({ view, onToggleSettings, auth, sync, unsyncedCount }: Props) {
   const { t } = useI18n()
   const { account, connecting, login } = auth
@@ -39,11 +38,8 @@ export function Header({ view, onToggleSettings, auth, sync, unsyncedCount }: Pr
           </div>
         </div>
         <div className="topbar-actions">
-          {view === 'home' ? (
-            <button className="icon-button" onClick={onToggleSettings} aria-label={t('header.openSettings')} title={t('header.settings')}>
-              <GearIcon />
-            </button>
-          ) : (
+          {/* 設定は下のメニューから開く（右上に歯車は置かない）。設定の画面では「戻る」を出す */}
+          {view === 'settings' && (
             <button className="back-button" onClick={onToggleSettings}>
               {t('header.back')}
             </button>

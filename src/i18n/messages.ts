@@ -7,8 +7,6 @@ export const ja = {
   // ヘッダー・アカウント
   'header.eyebrow': '頭痛-気圧-服薬記録簿',
   'header.title': '頭痛ログ',
-  'header.openSettings': '設定を開く',
-  'header.settings': '設定',
   'header.back': '戻る',
   'google.login': 'ログイン',
   'google.connecting': '接続中…',
@@ -364,8 +362,6 @@ export const en: Record<MessageKey, string> = {
 
   'header.eyebrow': 'Headache, pressure & medication log',
   'header.title': 'Headache Log',
-  'header.openSettings': 'Open settings',
-  'header.settings': 'Settings',
   'header.back': 'Back',
   'google.login': 'Log in',
   'google.connecting': 'Connecting…',
