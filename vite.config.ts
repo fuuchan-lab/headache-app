@@ -37,8 +37,19 @@ export default defineConfig({
         // 端末の中の OCR（AI のキーが無い時の写真の読み取り）の部品は大きい（モデル約 21MB・wasm 約 10MB・ONNX Runtime の
         // JS 約 200KB）。使わない人にまで最初に保存させないよう、まとめて保存する一覧には入れない
         // （下の runtimeCaching で、初めて使う時に保存する）
-        globIgnores: ['**/ort*.js', '**/*.wasm', '**/*.onnx', 'ocr/**'],
+        // Claude の API キーを入れた人だけが使う部品（約 190KB）も同じく、使う時に保存する
+        globIgnores: ['**/ort*.js', '**/*.wasm', '**/*.onnx', 'ocr/**', '**/aiAnthropic*.js'],
         runtimeCaching: [
+          {
+            // Claude で写真を読み取る時の部品。初めて使う時に読み込んで保存する（ファイル名に中身の印が付くので、古くならない）
+            urlPattern: ({ url, sameOrigin }) => sameOrigin && /\/assets\/aiAnthropic[^/]*\.js$/.test(url.pathname),
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'ai-parts',
+              expiration: { maxEntries: 4 },
+              cacheableResponse: { statuses: [200] },
+            },
+          },
           {
             // 端末の中の OCR（PaddleOCR）のモデル（ocr/ フォルダー）と、それを動かす ONNX Runtime（wasm と JS）。
             // どちらもこのサイトから配る。一度読み込んだら端末に保存し、電波のない所でも読み取れるようにする

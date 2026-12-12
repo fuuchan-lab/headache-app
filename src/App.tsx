@@ -1,14 +1,11 @@
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { BottomDock, type Tab } from './components/BottomDock.tsx'
-import { Dashboard } from './components/Dashboard.tsx'
 import { Header } from './components/Header.tsx'
 import { HeadacheForm } from './components/HeadacheForm.tsx'
 import type { EditResult } from './components/MedicineEditor.tsx'
-import { HistoryList } from './components/HistoryList.tsx'
 import { LoadingBanner } from './components/LoadingBanner.tsx'
 import { MedicationForm } from './components/MedicationForm.tsx'
 import { PressureCard } from './components/PressureCard.tsx'
-import { SettingsPage } from './components/SettingsPage.tsx'
 import { VitalsForm } from './components/VitalsForm.tsx'
 import { useGoogleAuth } from './hooks/useGoogleAuth.ts'
 import { useI18n } from './i18n/useI18n.ts'
@@ -20,6 +17,11 @@ import { useSync } from './hooks/useSync.ts'
 import { NEAR_NOW_MS, SUBSTITUTE_MS } from './pressureAt.ts'
 import { raceTimeout } from './timeout.ts'
 import { fetchPressureAt } from './weather.ts'
+
+// 最初に出るのは「記録」の画面だけなので、ほかの画面（データ一覧・ダッシュボード・設定）は開いた時に読み込み、起動を軽くする
+const Dashboard = lazy(() => import('./components/Dashboard.tsx').then((m) => ({ default: m.Dashboard })))
+const HistoryList = lazy(() => import('./components/HistoryList.tsx').then((m) => ({ default: m.HistoryList })))
+const SettingsPage = lazy(() => import('./components/SettingsPage.tsx').then((m) => ({ default: m.SettingsPage })))
 
 export default function App() {
   const { t } = useI18n()
@@ -128,6 +130,7 @@ export default function App() {
         </p>
       )}
 
+      <Suspense fallback={null}>
       {tab === 'settings' && (
         <SettingsPage
           medicines={medicines}
@@ -140,6 +143,7 @@ export default function App() {
           onImported={reload}
         />
       )}
+      </Suspense>
 
       {/* 記録の画面は、他のタブへ移っても閉じずに隠すだけにして、入力の途中の内容を残す */}
       <div className={tab === 'record' ? 'tab-panel' : 'tab-panel view-hidden'}>
@@ -157,11 +161,13 @@ export default function App() {
         <VitalsForm onSave={async (values, note, ts) => addVitals(values, note, ts, await snapshotAt(ts))} />
       </div>
 
+      <Suspense fallback={null}>
       {tab === 'list' && (
         <HistoryList records={records} medicines={medicines} onUpdate={update} onRemove={(r) => void remove(r)} />
       )}
 
       {tab === 'dashboard' && <Dashboard records={records} medicines={medicines} forecast={pressure.forecast} fetchedAt={pressure.fetchedAt} />}
+      </Suspense>
     </main>
     <BottomDock tab={tab} onTab={changeTab} />
     </>
