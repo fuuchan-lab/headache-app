@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react'
-import { formatDateTime, tabletsLabel } from '../format.ts'
+import { formatDateTime, tabletsLabel, vitalsLabel } from '../format.ts'
 import { useI18n } from '../i18n/useI18n.ts'
 import { localizeMedicineName } from '../medicineNames.ts'
 import { colorFor, type Medicine } from '../settings.ts'
-import { LEVEL_COLORS, type AppRecord, type HeadacheRecord, type MedicationRecord } from '../types.ts'
+import { LEVEL_COLORS, VITALS_COLOR, type AppRecord, type UserRecord } from '../types.ts'
 import { PillIcon } from './PillIcon.tsx'
 import { RecordEditor } from './RecordEditor.tsx'
 import { RecordPhoto } from './RecordPhoto.tsx'
@@ -20,7 +20,7 @@ export function HistoryList({ records, medicines, onUpdate, onRemove }: Props) {
   const [editingId, setEditingId] = useState<string | null>(null)
   // 気圧だけの自動記録は履歴に出さない（グラフで確認できる）
   const items = useMemo(
-    () => records.filter((r): r is HeadacheRecord | MedicationRecord => r.type !== 'pressure').slice(0, 50),
+    () => records.filter((r): r is UserRecord => r.type !== 'pressure').slice(0, 50),
     [records],
   )
 
@@ -63,6 +63,12 @@ export function HistoryList({ records, medicines, onUpdate, onRemove }: Props) {
               <p>
                 <span className="dot" style={{ background: LEVEL_COLORS[r.level] }} />
                 {t('history.headache', { level: r.level, label: t(`level.${r.level}`) })}
+                {r.pressure !== null && <span className="muted">　{r.pressure.toFixed(1)} hPa</span>}
+              </p>
+            ) : r.type === 'vitals' ? (
+              <p>
+                <span className="dot" style={{ background: VITALS_COLOR }} />
+                {vitalsLabel(r, t)}
                 {r.pressure !== null && <span className="muted">　{r.pressure.toFixed(1)} hPa</span>}
               </p>
             ) : (

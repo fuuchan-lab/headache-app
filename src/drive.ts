@@ -235,6 +235,20 @@ export async function ensureSubfolder(parentId: string, name: string): Promise<s
   return ((await created.json()) as { id: string }).id
 }
 
+export interface DriveFolder {
+  id: string
+  name: string
+}
+
+/** 指定フォルダーの直下にあるサブフォルダー一覧（新しい順）。読み込む書き出しのフォルダーを選ぶのに使う */
+export async function listSubfolders(parentId: string): Promise<DriveFolder[]> {
+  const q = encodeURIComponent(`'${parentId}' in parents and mimeType='application/vnd.google-apps.folder' and trashed=false`)
+  const data = (await (
+    await driveFetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name)&orderBy=createdTime desc&spaces=drive`)
+  ).json()) as { files?: DriveFolder[] }
+  return data.files ?? []
+}
+
 /** フォルダー内のファイルを全件取得する */
 export async function listFolderFiles(folderId: string): Promise<DriveFile[]> {
   const q = encodeURIComponent(`'${folderId}' in parents and trashed=false`)

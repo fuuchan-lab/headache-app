@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { mergeRecord, monthOf, parseMonthFile, serializeMonth, toRemote } from './syncMerge.ts'
+import { mergeImported, mergeRecord, monthOf, parseMonthFile, serializeMonth, toRemote } from './syncMerge.ts'
 import type { AppRecord, HeadacheRecord } from './types.ts'
 
 const base: HeadacheRecord = {
@@ -72,4 +72,14 @@ test('parseMonthFile は不正な行を捨て、構造が違うファイルは�
   assert.equal(parseMonthFile(text).length, 1)
   assert.throws(() => parseMonthFile('{"foo":1}'))
   assert.throws(() => parseMonthFile('not json'))
+})
+
+test('読み込み: この端末に無い記録・読み込む方が新しい記録だけ、未同期として取り込む', () => {
+  const remote = { id: 'a', type: 'headache', ts: 1, level: 2, note: '', pressure: null, lat: null, lon: null, createdAt: 1, updatedAt: 10 } as const
+  const local = (updatedAt: number) => ({ ...remote, updatedAt, synced: true })
+  assert.deepEqual(mergeImported(undefined, remote), { ...remote, synced: false })
+  assert.deepEqual(mergeImported(local(5), remote), { ...remote, synced: false })
+  assert.equal(mergeImported(local(10), remote), null)
+  assert.equal(mergeImported(local(20), remote), null)
+  assert.equal(mergeImported(undefined, { ...remote, deleted: true }), null)
 })

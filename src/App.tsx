@@ -8,6 +8,7 @@ import { HistoryList } from './components/HistoryList.tsx'
 import { MedicationForm } from './components/MedicationForm.tsx'
 import { PressureCard } from './components/PressureCard.tsx'
 import { SettingsPage } from './components/SettingsPage.tsx'
+import { VitalsForm } from './components/VitalsForm.tsx'
 import { useGoogleAuth } from './hooks/useGoogleAuth.ts'
 import { useI18n } from './i18n/useI18n.ts'
 import { useOnline } from './hooks/useOnline.ts'
@@ -25,8 +26,18 @@ export default function App() {
   const [tab, setTab] = useState<Tab>('record')
   // 設定の画面で「戻る」を押した時に、直前に見ていたタブへ戻す
   const [backTab, setBackTab] = useState<Tab>('record')
-  const { records, unsyncedCount, reload, addHeadache, addMedication, logPressure, update, renameMedication, remove } =
-    useRecords()
+  const {
+    records,
+    unsyncedCount,
+    reload,
+    addHeadache,
+    addMedication,
+    addVitals,
+    logPressure,
+    update,
+    renameMedication,
+    remove,
+  } = useRecords()
   const auth = useGoogleAuth()
   const {
     medicines,
@@ -118,6 +129,7 @@ export default function App() {
           onMove={moveMedicine}
           records={records}
           loggedIn={auth.account !== null}
+          onImported={reload}
         />
       )}
 
@@ -134,6 +146,7 @@ export default function App() {
             addMedication(name, tablets, note, photo, ts, await snapshotAt(ts))
           }
         />
+        <VitalsForm onSave={async (values, note, ts) => addVitals(values, note, ts, await snapshotAt(ts))} />
       </div>
 
       {tab === 'list' && (

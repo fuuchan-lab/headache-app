@@ -2,19 +2,19 @@ import { useEffect } from 'react'
 import { formatDateTime, recordTitle } from '../format.ts'
 import { useI18n } from '../i18n/useI18n.ts'
 import { colorFor, type Medicine } from '../settings.ts'
-import { LEVEL_COLORS, type HeadacheRecord, type MedicationRecord } from '../types.ts'
+import { LEVEL_COLORS, VITALS_COLOR, type UserRecord } from '../types.ts'
 import { PillIcon } from './PillIcon.tsx'
 import { RecordPhoto } from './RecordPhoto.tsx'
 
 interface Props {
-  record: HeadacheRecord | MedicationRecord
+  record: UserRecord
   medicines: Medicine[]
   onClose: () => void
 }
 
 /**
  * グラフの頭痛レベルの丸・錠剤アイコン・付箋マークをタップした時に、
- * その記録の内容（レベルまたは薬・錠数、気圧、付箋メモ、写真）を表示するポップアップ
+ * その記録の内容（レベル／薬・錠数／体調、気圧、付箋メモ、写真）を表示するポップアップ
  */
 export function RecordPopup({ record, medicines, onClose }: Props) {
   const { t, lang } = useI18n()
@@ -48,6 +48,8 @@ export function RecordPopup({ record, medicines, onClose }: Props) {
         <p className="med-name">
           {record.type === 'headache' ? (
             <span className="dot" style={{ background: LEVEL_COLORS[record.level] }} />
+          ) : record.type === 'vitals' ? (
+            <span className="dot" style={{ background: VITALS_COLOR }} />
           ) : (
             <PillIcon color={colorFor(medicines, record.name)} size={20} />
           )}

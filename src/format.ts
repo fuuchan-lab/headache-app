@@ -1,6 +1,7 @@
 import { LOCALES, type Lang, type TFn } from './i18n/context.ts'
 import { localizeMedicineName } from './medicineNames.ts'
-import type { HeadacheRecord, MedicationRecord } from './types.ts'
+import type { UserRecord } from './types.ts'
+import type { VitalsValues } from './vitals.ts'
 
 export function formatElapsed(ms: number, t: TFn): string {
   const totalMin = Math.max(0, Math.floor(ms / 60_000))
@@ -49,9 +50,21 @@ export function formatWhen(ts: number, lang: Lang, now = Date.now()): string {
   })
 }
 
-/** 記録の見出し。頭痛なら「頭痛 3（痛い）」、服薬なら「ロキソニン 1錠」 */
-export function recordTitle(r: HeadacheRecord | MedicationRecord, t: TFn, lang: Lang): string {
+/** 体調の表示。測った項目だけ並べる。例: 「血圧 128/82 mmHg・脈拍 70・SpO2 98%・体温 36.5℃・体重 60.2 kg」 */
+export function vitalsLabel(v: VitalsValues, t: TFn): string {
+  const parts: string[] = []
+  if (v.systolic !== null && v.diastolic !== null) parts.push(t('history.bloodPressure', { sys: v.systolic, dia: v.diastolic }))
+  if (v.pulse !== null) parts.push(t('history.pulse', { n: v.pulse }))
+  if (v.spo2 !== null) parts.push(t('history.spo2', { n: v.spo2 }))
+  if (v.temperature !== null) parts.push(t('history.temperature', { n: v.temperature.toFixed(1) }))
+  if (v.weight !== null) parts.push(t('history.weight', { n: v.weight.toFixed(1) }))
+  return parts.join(t('history.separator'))
+}
+
+/** 記録の見出し。頭痛なら「頭痛 3（痛い）」、服薬なら「ロキソニン 1錠」、体調なら「血圧 128/82 mmHg・体温 36.5℃」 */
+export function recordTitle(r: UserRecord, t: TFn, lang: Lang): string {
   if (r.type === 'headache') return t('history.headache', { level: r.level, label: t(`level.${r.level}`) })
+  if (r.type === 'vitals') return vitalsLabel(r, t)
   const name = localizeMedicineName(r.name, lang)
   return r.tablets === undefined ? name : `${name} ${tabletsLabel(r.tablets, t)}`
 }

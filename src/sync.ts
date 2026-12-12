@@ -1,12 +1,14 @@
 /**
  * 端末（IndexedDB）と Google ドライブの同期。
  *
- * ドライブのフォルダーには、記録を月別の JSON（records-YYYY-MM.json）、写真を photo-<id>.jpg で置く。
+ * ドライブのフォルダーには、記録を月別の JSON（records-YYYY-MM.json と、古いバージョンが知らない種類の
+ * 記録を置く records-YYYY-MM.v2.json）、写真を photo-<id>.jpg で置く。
  * 各記録は updatedAt が新しい方を採用し、削除は deleted の印で伝える。
  *
- * 前提: 端末の DB には、これまでに見たドライブのファイルの内容がすべて入っている
- * （記録を端末から完全に消すことはない）。そのため、前回から変わっていないファイルは
- * 取得し直さず、アップロードする月ファイルは端末の記録から丸ごと作れる。
+ * 前提: 端末の DB には、これまでに見たドライブのファイルの内容（このバージョンで読める記録）がすべて入っている
+ * （記録を端末から完全に消すことはない）。そのため、前回から変わっていないファイルは取得し直さない。
+ * アップロードする月ファイルは端末の記録から作り、このバージョンで読めない記録（新しいバージョンのもの）は
+ * ドライブのファイルから取り出して、そのまま残す。
  */
 import {
   deletePhoto,
@@ -26,12 +28,13 @@ import {
   listFolderFiles,
   uploadFile,
 } from './drive.ts'
+import { fileKindOf, parseRecordFile } from './recordSchema.ts'
 import {
   MONTH_FILE_RE,
   mergeRecord,
   monthFileName,
   monthOf,
-  parseMonthFile,
+  parseMonthFileName,
   photoFileName,
   serializeMonth,
 } from './syncMerge.ts'
@@ -125,13 +128,17 @@ async function doSync(): Promise<SyncResult> {
     await markPhotoSynced(photo.id)
   }
 
-  // 2. 前回から変わった月ファイルを取り込む
+  // 2. 前回から変わった月ファイルを取り込む。古い形の記録は今の形に直し（upgradeRecord）、次の手順で書き戻す
   const monthFiles = files.filter((f) => MONTH_FILE_RE.test(f.name))
   const local = new Map((await getAllRecords()).map((r) => [r.id, r]))
+  /** ファイル名 → このバージョンでは読めない記録（新しいバージョンのもの）。書き直す時に、そのまま残す */
+  const preservedByFile = new Map<string, unknown[]>()
   for (const f of monthFiles) {
     if (index[f.id] === f.modifiedTime) continue
-    for (const remote of parseMonthFile(await downloadText(f.id))) {
-      const { record, fromRemote } = mergeRecord(local.get(remote.id), remote)
+    const parsed = parseRecordFile(await downloadText(f.id))
+    preservedByFile.set(f.name, parsed.preserved)
+    for (const remote of parsed.records) {
+      const { record, fromRemote } = mergeRecord(local.get(remote.id), remote, parsed.upgradedIds.has(remote.id))
       if (!record) continue
       await putRecord(record)
       local.set(record.id, record)
@@ -144,23 +151,27 @@ async function doSync(): Promise<SyncResult> {
   }
   saveIndex(index)
 
-  // 3. 未同期の記録がある月のファイルを書き出す
+  // 3. 未同期の記録がある月のファイルを書き出す。古いバージョンが知らない種類の記録は .v2.json に分けて置き、
+  //    古いバージョンが書き直しても消えないようにする（recordSchema.ts）
   const all: AppRecord[] = [...local.values()]
-  const dirtyMonths = new Set(all.filter((r) => !r.synced).map(monthOf))
-  for (const month of dirtyMonths) {
-    const inMonth = all.filter((r) => monthOf(r) === month)
-    const name = monthFileName(month)
+  const dirtyFiles = new Set(all.filter((r) => !r.synced).map((r) => monthFileName(monthOf(r), fileKindOf(r.type))))
+  for (const name of dirtyFiles) {
+    const target = parseMonthFileName(name)!
+    const inFile = all.filter((r) => monthOf(r) === target.month && fileKindOf(r.type) === target.kind)
     const existing = monthFiles.find((f) => f.name === name)
+    // 新しいバージョンが書いた、このバージョンでは読めない記録を消さないよう、書き直す前に取り出しておく
+    let preserved = preservedByFile.get(name)
+    if (existing && preserved === undefined) preserved = parseRecordFile(await downloadText(existing.id)).preserved
     const up = await uploadFile({
       id: existing?.id,
       name,
       mimeType: 'application/json',
-      blob: new Blob([serializeMonth(inMonth)], { type: 'application/json' }),
+      blob: new Blob([serializeMonth(inFile, preserved)], { type: 'application/json' }),
       parentId: folderId,
     })
     index[up.id] = up.modifiedTime
     saveIndex(index)
-    const pending = inMonth.filter((r) => !r.synced)
+    const pending = inFile.filter((r) => !r.synced)
     await markRecordsSynced(pending.map((r) => ({ id: r.id, updatedAt: r.updatedAt })))
     uploaded += pending.length
   }

@@ -1,12 +1,14 @@
-import { useState } from 'react'
-import { driveConfig } from '../drive.ts'
+import { useRef, useState } from 'react'
+import { driveConfig, ensureFolder, listSubfolders, type DriveFolder } from '../drive.ts'
 import { describeError } from '../errors.ts'
+import { ImportDataMissingError, importFromDriveFolder, importFromFile, type ImportResult } from '../importPackage.ts'
 import type { Lang } from '../i18n/context.ts'
 import { useI18n } from '../i18n/useI18n.ts'
 import { localizeMedicineName } from '../medicineNames.ts'
 import type { Medicine } from '../settings.ts'
 import { applyTheme, loadTheme, saveTheme, type ThemePreference } from '../theme.ts'
 import type { AppRecord } from '../types.ts'
+import { AiCard } from './AiCard.tsx'
 import { MedicineEditor, type EditResult } from './MedicineEditor.tsx'
 import { PillIcon } from './PillIcon.tsx'
 
@@ -22,6 +24,8 @@ interface Props {
   records: AppRecord[]
   /** Google にログインしているか（Google ドライブへの保存に必要。端末へのダウンロードはログインなしでも使える） */
   loggedIn: boolean
+  /** 書き出したデータを読み込んだ後に、画面の記録を読み直す */
+  onImported: () => Promise<void>
 }
 
 type ExportState =
@@ -30,13 +34,25 @@ type ExportState =
   | { status: 'done'; name: string; id?: string; isFolder?: boolean }
   | { status: 'error'; detail: string }
 
-export function SettingsPage({ medicines, onAdd, onEdit, onRemove, onMove, records, loggedIn }: Props) {
+type ImportState =
+  | { status: 'idle' }
+  | { status: 'loadingFolders' }
+  | { status: 'pickFolder'; folders: DriveFolder[] }
+  | { status: 'busy' }
+  | { status: 'done'; result: ImportResult }
+  /** missing: 読み込めるデータが無いファイル・フォルダーだった */
+  | { status: 'error'; missing?: boolean; detail?: string }
+
+export function SettingsPage({ medicines, onAdd, onEdit, onRemove, onMove, records, loggedIn, onImported }: Props) {
   const { t, lang, setLang } = useI18n()
   const [name, setName] = useState('')
   const [error, setError] = useState<'empty' | 'duplicate' | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [exp, setExp] = useState<ExportState>({ status: 'idle' })
   const [theme, setTheme] = useState<ThemePreference>(loadTheme)
+  const [imp, setImp] = useState<ImportState>({ status: 'idle' })
+  const [pickedFolder, setPickedFolder] = useState('')
+  const fileRef = useRef<HTMLInputElement>(null)
 
   const changeTheme = (next: ThemePreference) => {
     setTheme(next)
@@ -63,6 +79,31 @@ export function SettingsPage({ medicines, onAdd, onEdit, onRemove, onMove, recor
     } catch (e) {
       console.error('[export]', e)
       setExp({ status: 'error', detail: describeError(e) })
+    }
+  }
+
+  const finishImport = async (run: () => Promise<ImportResult>) => {
+    setImp({ status: 'busy' })
+    try {
+      const result = await run()
+      setImp({ status: 'done', result })
+      await onImported()
+    } catch (e) {
+      console.error('[import]', e)
+      setImp({ status: 'error', missing: e instanceof ImportDataMissingError, detail: describeError(e) })
+    }
+  }
+
+  /** ドライブのアプリ用フォルダーの中の、書き出しごとのフォルダーを一覧にして選んでもらう */
+  const loadDriveFolders = async () => {
+    setImp({ status: 'loadingFolders' })
+    try {
+      const folders = await listSubfolders(await ensureFolder())
+      setPickedFolder(folders[0]?.id ?? '')
+      setImp({ status: 'pickFolder', folders })
+    } catch (e) {
+      console.error('[import]', e)
+      setImp({ status: 'error', detail: describeError(e) })
     }
   }
 
@@ -243,6 +284,76 @@ export function SettingsPage({ medicines, onAdd, onEdit, onRemove, onMove, recor
           </p>
         )}
       </section>
+
+      <section className="card">
+        <h2>{t('import.title')}</h2>
+        <p className="muted small">{t('import.help')}</p>
+        <div className="export-buttons">
+          <button
+            className="secondary"
+            disabled={!loggedIn || imp.status === 'busy' || imp.status === 'loadingFolders'}
+            onClick={() => void loadDriveFolders()}
+          >
+            {imp.status === 'loadingFolders' ? t('import.busy') : t('import.fromDrive')}
+          </button>
+          <button className="secondary" disabled={imp.status === 'busy'} onClick={() => fileRef.current?.click()}>
+            {t('import.fromDevice')}
+          </button>
+        </div>
+        <input
+          ref={fileRef}
+          type="file"
+          accept=".zip,.xlsx,application/zip,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+          hidden
+          onChange={(e) => {
+            const file = e.target.files?.[0]
+            if (file) void finishImport(() => importFromFile(file))
+            e.target.value = ''
+          }}
+        />
+        {!loggedIn && <p className="muted small">{t('import.needLogin')}</p>}
+        {imp.status === 'pickFolder' &&
+          (imp.folders.length === 0 ? (
+            <p className="muted small">{t('import.noFolders')}</p>
+          ) : (
+            <label className="field">
+              {t('import.pickFolder')}
+              <div className="two">
+                <select value={pickedFolder} onChange={(e) => setPickedFolder(e.target.value)}>
+                  {imp.folders.map((f) => (
+                    <option key={f.id} value={f.id}>
+                      {f.name}
+                    </option>
+                  ))}
+                </select>
+                <button className="primary" onClick={() => void finishImport(() => importFromDriveFolder(pickedFolder))}>
+                  {t('import.button')}
+                </button>
+              </div>
+            </label>
+          ))}
+        {imp.status === 'busy' && <p className="muted small">{t('import.busy')}</p>}
+        {imp.status === 'done' && (
+          <p className="ok" role="status">
+            {t('import.done', { n: imp.result.imported, photos: imp.result.photos })}
+          </p>
+        )}
+        {imp.status === 'error' && (
+          <p className="error" role="alert">
+            {t(imp.missing ? 'import.noData' : 'import.failed')}
+            {!imp.missing && imp.detail && (
+              <>
+                <br />
+                <span className="small muted">
+                  {t('err.detail')}: {imp.detail}
+                </span>
+              </>
+            )}
+          </p>
+        )}
+      </section>
+
+      <AiCard />
 
       <p className="privacy-link">
         <a href="./privacy.html" target="_blank" rel="noopener">

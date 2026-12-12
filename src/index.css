@@ -1598,3 +1598,24 @@ textarea.sticky::placeholder {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
+
+/* 体調の記録: 測定器の写真から読み取る */
+.vitals-photo {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.vitals-photo p {
+  margin: 0;
+}
+
+.ocr-text {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  white-space: pre-wrap;
+  word-break: break-all;
+}

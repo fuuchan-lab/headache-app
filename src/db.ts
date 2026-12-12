@@ -1,5 +1,12 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
+import { sameContent, upgradeRecord } from './recordSchema.ts'
 import type { AppRecord, PhotoRecord } from './types.ts'
+
+/** 端末ごとの印（synced）を除いた形。アップデートで中身が変わったかを比べるのに使う */
+function toRemoteShape(raw: Record<string, unknown>): Record<string, unknown> {
+  const { synced: _synced, ...rest } = raw
+  return rest
+}
 
 interface HeadacheDB extends DBSchema {
   records: {
@@ -16,19 +23,23 @@ interface HeadacheDB extends DBSchema {
 let dbPromise: Promise<IDBPDatabase<HeadacheDB>> | null = null
 
 function getDB() {
-  dbPromise ??= openDB<HeadacheDB>('headache-app', 2, {
+  dbPromise ??= openDB<HeadacheDB>('headache-app', 3, {
     async upgrade(db, oldVersion, _newVersion, tx) {
       if (oldVersion < 1) {
         const records = db.createObjectStore('records', { keyPath: 'id' })
         records.createIndex('by-ts', 'ts')
         db.createObjectStore('photos', { keyPath: 'id' })
       }
-      if (oldVersion >= 1 && oldVersion < 2) {
-        // 同期用の createdAt / updatedAt を、それまでの記録にも付ける
+      if (oldVersion >= 1 && oldVersion < 3) {
+        // 古いバージョンで記録したデータを、今の形にそろえる（recordSchema.ts の upgradeRecord）。
+        // 同期用の createdAt / updatedAt が無い記録（v1）には付ける。形が変わった記録は、次の同期でドライブにも書き戻す
         let cursor = await tx.objectStore('records').openCursor()
         while (cursor) {
-          const r = cursor.value
-          await cursor.update({ ...r, createdAt: r.createdAt ?? r.ts, updatedAt: r.updatedAt ?? r.ts, synced: false })
+          const raw = cursor.value as unknown as Record<string, unknown>
+          const upgraded = upgradeRecord(raw)
+          if (upgraded && !sameContent(upgraded, toRemoteShape(raw))) {
+            await cursor.update({ ...upgraded, synced: false } as AppRecord)
+          }
           cursor = await cursor.continue()
         }
       }

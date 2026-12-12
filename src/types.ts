@@ -1,3 +1,5 @@
+import type { VitalsValues } from './vitals.ts'
+
 export type HeadacheLevel = 0 | 1 | 2 | 3 | 4 | 5
 
 interface BaseRecord {
@@ -33,12 +35,24 @@ export interface MedicationRecord extends BaseRecord {
   photoId: string | null
 }
 
+/** 体調の記録（血圧・脈拍・SpO2・体温・体重）。測らなかった項目は null。血圧は最高・最低がそろって入る */
+export interface VitalsRecord extends BaseRecord, VitalsValues {
+  type: 'vitals'
+  note: string
+}
+
 /** アプリを開いた時に自動で残す気圧の記録 */
 interface PressureRecord extends BaseRecord {
   type: 'pressure'
 }
 
-export type AppRecord = HeadacheRecord | MedicationRecord | PressureRecord
+/** 利用者が自分で付けた記録（履歴・編集・詳細の表示の対象） */
+export type UserRecord = HeadacheRecord | MedicationRecord | VitalsRecord
+
+export type AppRecord = UserRecord | PressureRecord
+
+/** 体調の記録の色（履歴・詳細の丸） */
+export const VITALS_COLOR = '#ec4899'
 
 export interface PhotoRecord {
   id: string

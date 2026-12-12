@@ -144,6 +144,7 @@
             <li><a href="#ja-start">はじめに（最初の準備）</a></li>
             <li><a href="#ja-headache">頭痛を記録する</a></li>
             <li><a href="#ja-meds">服薬を記録する</a></li>
+            <li><a href="#ja-vitals">体調（血圧・SpO2・体温・体重）を記録する</a></li>
             <li><a href="#ja-pressure">気圧・天気の見方</a></li>
             <li><a href="#ja-chart">グラフの見方</a></li>
             <li><a href="#ja-history">履歴を見る・直す・消す</a></li>
@@ -218,6 +219,24 @@
             薬に服薬間隔（例: 6時間）を設定している場合は、<strong>次に飲めるまでの残り時間</strong>も出ます。
           </p>
           <p class="note">設定した服薬間隔をもとにした目安です。服薬は、医師・薬剤師の指示に従ってください。</p>
+        </section>
+
+        <section id="ja-vitals">
+          <h2>3-2. 体調（血圧・SpO2・体温・体重）を記録する</h2>
+          <ol>
+            <li>「体調を記録」で、測った値を入れます。血圧（最高・最低）・脈拍・SpO2・体温・体重のうち、<strong>測ったものだけ</strong>入れれば記録できます。血圧は最高と最低の両方を入れます。</li>
+            <li>必要なら付箋メモを書き、<kbd>体調を記録する</kbd> を押します。過去の日時でも記録できます。</li>
+          </ol>
+          <h3>測定器の写真から読み取る</h3>
+          <p>
+            <kbd>📷 測定器の写真から読み取る</kbd> で、体温計・血圧計・パルスオキシメーター・体重計の表示を撮ると、値を読み取って入力欄に入れます。
+            読み取った値は入れるだけなので、写真の表示と同じか確かめてから記録してください。
+          </p>
+          <ul>
+            <li><strong>AI で読み取る</strong>（おすすめ）: 設定の「AIで読み取る」に Gemini・OpenAI・Claude のどれかの API キーを入れると、AI が液晶の数字を正確に読み取ります。写真はキーを作った会社に送られ、料金はキーのアカウントに請求されます。キーはこの端末にだけ保存します。</li>
+            <li><strong>端末の中で読み取る</strong>: キーが無い時や電波が無い時は、端末の中で読み取ります（写真はどこにも送りません）。初回だけ読み取り用のデータ（約35MB）をダウンロードします。液晶の数字を読み違えることがあります。</li>
+          </ul>
+          <p class="note">表示が画面いっぱいに写るように、照明が反射しない角度で撮るとよく読み取れます。</p>
         </section>
 
         <section id="ja-pressure">
@@ -295,7 +314,7 @@
           <h2>9. データのエクスポート</h2>
           <p>設定の「データのエクスポート」で、記録を次のファイルにまとめて書き出せます。</p>
           <ul>
-            <li><strong>Excel ファイル</strong>（「記録」と「気圧ログ」の2シート）</li>
+            <li><strong>Excel ファイル</strong>（「記録」「体調」「気圧ログ」の3シート。見出しにフィルターが付き、日時の列は固定されます）</li>
             <li><strong>服薬の写真</strong></li>
             <li><strong>データ（headache-data.json）</strong>: Google ドライブの同期と同じ形式のデータ</li>
           </ul>
@@ -304,6 +323,13 @@
             <li><kbd>この端末にダウンロード（ZIP）</kbd>: 同じ内容を ZIP ファイルにして、この端末に保存します（ログインなしでも使えます）。</li>
           </ul>
           <p class="note">削除した記録は、書き出しに含まれません。</p>
+          <h3>Excel から読み込む（復元・機種変更）</h3>
+          <p>
+            設定の「Excelから読み込む」で、前に書き出したデータを読み込んで記録を戻せます。
+            <kbd>Google ドライブから読み込む</kbd> では書き出しのフォルダーを選び、<kbd>この端末の ZIP / Excel から読み込む</kbd> では ZIP か Excel ファイルを選びます。
+            すでにある記録は、新しい方の内容が使われます。Excel のセルを書き換えても、読み込む内容には反映されません。
+          </p>
+          <p class="note">古いバージョンで書き出したデータも読み込めます。読み込んだ記録は今の形に直し、次の同期で Google ドライブにも反映します。</p>
         </section>
 
         <section id="ja-trouble">
@@ -350,7 +376,7 @@
           <h2>Contents</h2>
           <ol>
             <li><a href="#en-start">Getting started</a></li>
-            <li><a href="#en-record">Recording a headache or medication</a></li>
+            <li><a href="#en-record">Recording a headache, medication or vitals</a></li>
             <li><a href="#en-pressure">Air pressure and the chart</a></li>
             <li><a href="#en-manage">History and settings</a></li>
             <li><a href="#en-sync">Google sync, several devices, offline</a></li>
@@ -380,7 +406,7 @@
         </section>
 
         <section id="en-record">
-          <h2>2. Recording a headache or medication</h2>
+          <h2>2. Recording a headache, medication or vitals</h2>
           <h3>Headache</h3>
           <ol>
             <li>In "Log your headache", move the slider (0 = none, 1 = mild, 2 = somewhat painful, 3 = painful, 4 = very painful, 5 = unbearable).</li>
@@ -393,6 +419,13 @@
             <li>Optionally add a sticky note or a photo with <kbd>📷 Take / choose a photo</kbd>.</li>
             <li>Press <kbd>Save dose</kbd>.</li>
           </ol>
+          <h3>Vitals (blood pressure, SpO2, temperature, weight)</h3>
+          <p>
+            In "Log vitals", fill in only what you measured — blood pressure (both systolic and diastolic), pulse, SpO2, temperature or weight — and press <kbd>Save vitals</kbd>.
+            <kbd>📷 Read from a photo of the device</kbd> reads the display of a thermometer, blood pressure monitor, pulse oximeter or scale and fills in the values; check them against the display before saving.
+            With an AI API key (Gemini, OpenAI or Claude) in Settings → "Read with AI", the photo is read accurately by AI (the photo is sent to that company; the key is stored only on this device).
+            Without a key or offline, it is read on this device (about 35 MB is downloaded the first time; LCD digits are sometimes misread).
+          </p>
           <h3>Recording after the fact</h3>
           <p>
             Tap the date/time field above the save button to set a past time (future times are not allowed); <kbd>Back to now</kbd> resets it.
@@ -450,9 +483,13 @@
         <section id="en-export">
           <h2>6. Exporting your data</h2>
           <p>
-            In Settings → "Export data", your records are bundled as an Excel file (Records and Pressure log sheets), the medication photos, and the data file (<code>headache-data.json</code>).
+            In Settings → "Export data", your records are bundled as an Excel file (Records, Vitals and Pressure log sheets, with header filters and a frozen date column), the medication photos, and the data file (<code>headache-data.json</code>).
             <kbd>Save to Google Drive</kbd> creates an <code>Headache_date-time</code> folder inside "Headache_Log" (login required);
             <kbd>Download to this device (ZIP)</kbd> saves the same files as a ZIP (works without logging in). Deleted records are not included.
+          </p>
+          <p>
+            Settings → "Import from Excel" restores records from an earlier export — pick an export folder in Google Drive, or a ZIP / Excel file on this device.
+            For records that already exist, the newer version is kept. Data exported by older versions can also be imported; it is upgraded to the current format and synced to Google Drive.
           </p>
         </section>
 

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { getAllRecords, putPhoto, putRecord, softDeleteRecord } from '../db.ts'
 import { shouldLogPressure } from '../pressureLog.ts'
 import type { AppRecord, HeadacheLevel, MedicationRecord } from '../types.ts'
+import type { VitalsValues } from '../vitals.ts'
 
 export interface Snapshot {
   pressure: number | null
@@ -61,6 +62,14 @@ export function useRecords() {
     [reload],
   )
 
+  const addVitals = useCallback(
+    async (values: VitalsValues, note: string, ts: number, snap: Snapshot) => {
+      await putRecord({ ...stamps(ts), type: 'vitals', ...values, note, ...snap })
+      await reload()
+    },
+    [reload],
+  )
+
   /** アプリを開いた時（画面に戻った時）の、その場所の気圧を記録する。二重記録だけ防ぐ */
   const logPressure = useCallback(
     async (snap: Snapshot) => {
@@ -102,5 +111,16 @@ export function useRecords() {
     [reload],
   )
 
-  return { records, unsyncedCount, reload, addHeadache, addMedication, logPressure, update, renameMedication, remove }
+  return {
+    records,
+    unsyncedCount,
+    reload,
+    addHeadache,
+    addMedication,
+    addVitals,
+    logPressure,
+    update,
+    renameMedication,
+    remove,
+  }
 }

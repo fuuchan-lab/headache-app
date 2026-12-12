@@ -3,19 +3,21 @@ import { fromLocalInput, toLocalInput } from '../format.ts'
 import { useI18n } from '../i18n/useI18n.ts'
 import { canonicalMedicineName } from '../medicineNames.ts'
 import type { Medicine } from '../settings.ts'
-import type { AppRecord, HeadacheRecord, MedicationRecord } from '../types.ts'
+import type { AppRecord, UserRecord } from '../types.ts'
 import { LevelSlider } from './LevelSlider.tsx'
 import { MedicineFields } from './MedicineFields.tsx'
 import { StickyNoteField } from './StickyNoteField.tsx'
+import { VitalsFields, VitalsMessage } from './VitalsFields.tsx'
+import { EMPTY_VITALS_INPUT, parseVitals, toVitalsInput, type VitalsInput } from '../vitals.ts'
 
 interface Props {
-  record: HeadacheRecord | MedicationRecord
+  record: UserRecord
   medicines: Medicine[]
   onSave: (updated: AppRecord) => Promise<void>
   onCancel: () => void
 }
 
-/** 履歴の1件を編集する（日時・頭痛レベル／薬・錠数・メモ）。気圧と写真は記録時のまま */
+/** 履歴の1件を編集する（日時・頭痛レベル／薬・錠数／血圧・脈拍・体温・体重・メモ）。気圧と写真は記録時のまま */
 export function RecordEditor({ record, medicines, onSave, onCancel }: Props) {
   const { t } = useI18n()
   const [when, setWhen] = useState(toLocalInput(record.ts))
@@ -23,18 +25,25 @@ export function RecordEditor({ record, medicines, onSave, onCancel }: Props) {
   const [level, setLevel] = useState(record.type === 'headache' ? record.level : 0)
   const [name, setName] = useState(record.type === 'medication' ? record.name : '')
   const [tablets, setTablets] = useState(record.type === 'medication' ? (record.tablets ?? 1) : 1)
+  const [vitals, setVitals] = useState<VitalsInput>(
+    record.type === 'vitals' ? toVitalsInput(record) : EMPTY_VITALS_INPUT,
+  )
 
   const ts = fromLocalInput(when)
-  const valid = ts !== null && (record.type === 'headache' || name.trim() !== '')
+  const parsedVitals = parseVitals(vitals)
+  const valid =
+    ts !== null &&
+    (record.type === 'headache' ||
+      (record.type === 'medication' && name.trim() !== '') ||
+      (record.type === 'vitals' && parsedVitals.ok))
 
   const submit = async () => {
     if (ts === null || !valid) return
     const common = { ts, note: note.trim(), synced: false }
-    await onSave(
-      record.type === 'headache'
-        ? { ...record, ...common, level }
-        : { ...record, ...common, name: canonicalMedicineName(name), tablets },
-    )
+    if (record.type === 'headache') await onSave({ ...record, ...common, level })
+    else if (record.type === 'medication') {
+      await onSave({ ...record, ...common, name: canonicalMedicineName(name), tablets })
+    } else if (parsedVitals.ok) await onSave({ ...record, ...common, ...parsedVitals.values })
   }
 
   return (
@@ -43,9 +52,8 @@ export function RecordEditor({ record, medicines, onSave, onCancel }: Props) {
         {t('edit.when')}
         <input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} />
       </label>
-      {record.type === 'headache' ? (
-        <LevelSlider value={level} onChange={setLevel} />
-      ) : (
+      {record.type === 'headache' && <LevelSlider value={level} onChange={setLevel} />}
+      {record.type === 'medication' && (
         <MedicineFields
           medicines={medicines}
           name={name}
@@ -53,6 +61,12 @@ export function RecordEditor({ record, medicines, onSave, onCancel }: Props) {
           onName={setName}
           onTablets={setTablets}
         />
+      )}
+      {record.type === 'vitals' && (
+        <>
+          <VitalsFields value={vitals} onChange={setVitals} />
+          <VitalsMessage parsed={parsedVitals} />
+        </>
       )}
       <div className="field">
         {t('edit.note')}

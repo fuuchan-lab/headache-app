@@ -13,6 +13,19 @@ const records: AppRecord[] = [
   { ...base, id: 'c', type: 'headache', ts: NOW - 40 * DAY, level: 5, note: '' },
   { ...base, id: 'd', type: 'medication', ts: NOW - 1 * DAY + 1000, name: 'イブ', note: '', photoId: null },
   { ...base, id: 'e', type: 'pressure', ts: NOW },
+  {
+    ...base,
+    id: 'f',
+    type: 'vitals',
+    ts: NOW + 1000,
+    systolic: 128,
+    diastolic: 82,
+    pulse: 70,
+    spo2: 98,
+    temperature: 36.5,
+    weight: 60,
+    note: '',
+  },
 ]
 
 test('頭痛・服薬の件数と期間別の集計', () => {
@@ -26,7 +39,7 @@ test('頭痛・服薬の件数と期間別の集計', () => {
   assert.deepEqual(s.byMedicine, [{ name: 'イブ', count: 1 }])
 })
 
-test('気圧だけの記録は日数や期間に数えない', () => {
+test('気圧だけの記録・体調は服薬の件数・日数・期間に数えない', () => {
   const s = computeStats(records, NOW)
   assert.equal(s.days, 3)
   assert.equal(s.range?.to, NOW - 1 * DAY + 1000)

@@ -120,6 +120,58 @@ function note(value: string): Cell | null {
   return value === '' ? null : { value, wrap: true, alignVertical: 'top' }
 }
 
+/** 体調（血圧・脈拍・SpO2・体温・体重）の記録。古い順。測らなかった項目は空欄 */
+export function vitalsSheet(records: AppRecord[], t: TFn): SheetContent {
+  const rows = records
+    .flatMap((r) => (!r.deleted && r.type === 'vitals' ? [r] : []))
+    .sort((a, b) => a.ts - b.ts)
+    .map((r): Row => [
+      when(r.ts),
+      num(r.systolic),
+      num(r.diastolic),
+      num(r.pulse),
+      num(r.spo2),
+      num(r.temperature, '0.0'),
+      num(r.weight, '0.0'),
+      num(r.pressure, '0.0'),
+      note(r.note),
+      num(r.lat, '0.0000'),
+      num(r.lon, '0.0000'),
+    ])
+
+  return {
+    data: [
+      header([
+        t('xlsx.colTime'),
+        t('xlsx.colSystolic'),
+        t('xlsx.colDiastolic'),
+        t('xlsx.colPulse'),
+        t('xlsx.colSpo2'),
+        t('xlsx.colTemperature'),
+        t('xlsx.colWeight'),
+        t('xlsx.colPressure'),
+        t('xlsx.colNote'),
+        t('xlsx.colLat'),
+        t('xlsx.colLon'),
+      ]),
+      ...rows,
+    ],
+    columns: [
+      { width: 18 },
+      { width: 14 },
+      { width: 14 },
+      { width: 12 },
+      { width: 10 },
+      { width: 10 },
+      { width: 10 },
+      { width: 14 },
+      { width: 36 },
+      { width: 11 },
+      { width: 11 },
+    ],
+  }
+}
+
 /** アプリを開いた時に自動で残した気圧の記録。古い順 */
 export function pressureSheet(records: AppRecord[], t: TFn): SheetContent {
   const rows = records

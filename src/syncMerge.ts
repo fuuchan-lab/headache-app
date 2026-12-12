@@ -1,19 +1,33 @@
 /** 同期の「どちらを採用するか」などの純粋な処理。ブラウザ機能に依存しない */
+import {
+  parseRecordFile,
+  serializeRecordFile,
+  type MonthFileKind,
+  type RemoteRecord,
+} from './recordSchema.ts'
 import type { AppRecord } from './types.ts'
 
-type WithoutSynced<T> = T extends unknown ? Omit<T, 'synced'> : never
+export type { RemoteRecord } from './recordSchema.ts'
 
-/** ドライブ上のファイルに保存する形（synced は端末ごとの状態なので含めない） */
-export type RemoteRecord = WithoutSynced<AppRecord>
+/**
+ * 記録の月別ファイル。records-YYYY-MM.json（古いバージョンも読む）と、
+ * records-YYYY-MM.v2.json（古いバージョンが知らない種類の記録。recordSchema.ts）
+ */
+export const MONTH_FILE_RE = /^records-(\d{4}-\d{2})(\.v2)?\.json$/
 
-export const MONTH_FILE_RE = /^records-\d{4}-\d{2}\.json$/
+/** ファイル名から月と種類を取り出す。月別ファイルでなければ null */
+export function parseMonthFileName(name: string): { month: string; kind: MonthFileKind } | null {
+  const m = MONTH_FILE_RE.exec(name)
+  return m ? { month: m[1], kind: m[2] ? 'v2' : 'legacy' } : null
+}
 
 /** 記録の作成時刻 (UTC) から月別ファイルの月を決める。作成時刻は変わらないので、日時を編集してもファイルは移らない */
 export function monthOf(r: { createdAt: number }): string {
   return new Date(r.createdAt).toISOString().slice(0, 7)
 }
 
-export const monthFileName = (month: string) => `records-${month}.json`
+export const monthFileName = (month: string, kind: MonthFileKind = 'legacy') =>
+  kind === 'legacy' ? `records-${month}.json` : `records-${month}.v2.json`
 export const photoFileName = (id: string) => `photo-${id}.jpg`
 /** 書き出し（Excel・写真・データ）の中の、記録のデータ。ドライブの月別ファイルと同じ形式 */
 export const PACKAGE_DATA_FILE = 'headache-data.json'
@@ -23,29 +37,14 @@ export function toRemote(r: AppRecord): RemoteRecord {
   return rest
 }
 
-export function serializeMonth(records: AppRecord[]): string {
-  const sorted = [...records].sort((a, b) => a.createdAt - b.createdAt)
-  return JSON.stringify({ version: 1, records: sorted.map(toRemote) })
+/** 記録のファイルの中身。preserved は、このバージョンで読めなかった記録（そのまま残す） */
+export function serializeMonth(records: AppRecord[], preserved: unknown[] = []): string {
+  return serializeRecordFile(records.map(toRemote), preserved)
 }
 
-const TYPES = new Set(['headache', 'medication', 'pressure'])
-
-/** ドライブのファイルを読み込む。壊れた行は捨て、ファイル全体が不正なら例外にする */
+/** 記録のファイルを読み、今の形にそろえた記録を返す。読めない記録は除き、ファイル全体が不正なら例外にする */
 export function parseMonthFile(text: string): RemoteRecord[] {
-  const data = JSON.parse(text) as { records?: unknown }
-  if (!data || !Array.isArray(data.records)) throw new Error('invalid-records-file')
-  return data.records.filter((r): r is RemoteRecord => {
-    const x = r as Partial<RemoteRecord> | null
-    return (
-      !!x &&
-      typeof x.id === 'string' &&
-      typeof x.type === 'string' &&
-      TYPES.has(x.type) &&
-      typeof x.ts === 'number' &&
-      typeof x.createdAt === 'number' &&
-      typeof x.updatedAt === 'number'
-    )
-  })
+  return parseRecordFile(text).records
 }
 
 export interface MergeOutcome {
@@ -55,13 +54,30 @@ export interface MergeOutcome {
   fromRemote: boolean
 }
 
-/** 端末の記録とドライブの記録のうち、更新時刻が新しい方を採用する */
-export function mergeRecord(local: AppRecord | undefined, remote: RemoteRecord): MergeOutcome {
+/**
+ * 書き出したデータを読み込む時の判断。この端末に無い記録か、読み込む方が新しい記録だけ取り込む。
+ * 取り込んだ記録は未同期にして、次の同期でドライブにも送る。削除済みの記録は取り込まない
+ */
+export function mergeImported(local: AppRecord | undefined, imported: RemoteRecord): AppRecord | null {
+  if (imported.deleted) return null
+  if (local && local.updatedAt >= imported.updatedAt) return null
+  return { ...imported, synced: false } as AppRecord
+}
+
+/**
+ * 端末の記録とドライブの記録のうち、更新時刻が新しい方を採用する。
+ * upgraded: ドライブの記録が古い形だった（今の形に直した）。その時は、次の同期で今の形で書き戻す
+ */
+export function mergeRecord(local: AppRecord | undefined, remote: RemoteRecord, upgraded = false): MergeOutcome {
   if (!local || remote.updatedAt > local.updatedAt) {
-    return { record: { ...remote, synced: true } as AppRecord, fromRemote: true }
+    return { record: { ...remote, synced: !upgraded } as AppRecord, fromRemote: true }
   }
   // ドライブ側が古い（別端末が古い内容で上書きした場合など）。もう一度アップロードして直す
   if (local.updatedAt > remote.updatedAt && local.synced) {
+    return { record: { ...local, synced: false }, fromRemote: false }
+  }
+  // 中身は同じだが、ドライブのファイルが古い形のまま。今の形で書き戻す
+  if (upgraded && local.updatedAt === remote.updatedAt && local.synced) {
     return { record: { ...local, synced: false }, fromRemote: false }
   }
   return { record: null, fromRemote: false }

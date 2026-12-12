@@ -27,7 +27,7 @@ function dayKey(ts: number): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
-/** 頭痛・服薬の記録から、ダッシュボードに出す集計を作る（気圧だけの自動記録は数えない） */
+/** 頭痛・服薬の記録から、ダッシュボードに出す集計を作る（気圧だけの自動記録・体調は数えない） */
 export function computeStats(records: AppRecord[], now: number): DashboardStats {
   const stats: DashboardStats = {
     headaches: 0,
@@ -44,7 +44,8 @@ export function computeStats(records: AppRecord[], now: number): DashboardStats 
   const months = new Map<string, number>()
   const meds = new Map<string, number>()
   for (const r of records) {
-    if (r.type === 'pressure') continue
+    // 気圧だけの自動記録・体調の記録は、頭痛・服薬の集計に入れない
+    if (r.type !== 'headache' && r.type !== 'medication') continue
     days.add(dayKey(r.ts))
     stats.range = stats.range
       ? { from: Math.min(stats.range.from, r.ts), to: Math.max(stats.range.to, r.ts) }

@@ -34,6 +34,25 @@ export default defineConfig({
       workbox: {
         // 電波がない時に開いても、画面・ヘルプ・アイコンまで表示できるよう、すべて端末に保存しておく
         globPatterns: ['**/*.{js,css,html,png,svg,ico,webmanifest}'],
+        // 端末の中の OCR（AI のキーが無い時の写真の読み取り）の部品は大きい（モデル約 21MB・wasm 約 10MB・ONNX Runtime の
+        // JS 約 200KB）。使わない人にまで最初に保存させないよう、まとめて保存する一覧には入れない
+        // （下の runtimeCaching で、初めて使う時に保存する）
+        globIgnores: ['**/ort*.js', '**/*.wasm', '**/*.onnx', 'ocr/**'],
+        runtimeCaching: [
+          {
+            // 端末の中の OCR（PaddleOCR）のモデル（ocr/ フォルダー）と、それを動かす ONNX Runtime（wasm と JS）。
+            // どちらもこのサイトから配る。一度読み込んだら端末に保存し、電波のない所でも読み取れるようにする
+            urlPattern: ({ url, sameOrigin }) =>
+              sameOrigin &&
+              (/\/ocr\/[^/]+\.(?:onnx|txt)$/.test(url.pathname) || /\/assets\/ort[^/]*\.(?:wasm|js)$/.test(url.pathname)),
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'paddle-ocr',
+              expiration: { maxEntries: 10, maxAgeSeconds: 365 * 24 * 60 * 60 },
+              cacheableResponse: { statuses: [200] },
+            },
+          },
+        ],
         // 新しい版が公開されたら、次に開いた時にすぐ切り替える（古い版のキャッシュは消す）
         cleanupOutdatedCaches: true,
         // help.html・privacy.html は SPA ではない単独のページ。指定しないと、オフライン対応の仕組みが
