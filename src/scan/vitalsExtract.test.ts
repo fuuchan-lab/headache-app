@@ -217,3 +217,42 @@ test('自信の低い読み取り（40 未満）は使わない', () => {
   ]
   assert.deepEqual(extractVitals(lines), NONE)
 })
+
+// --- 実際の写真で OCR が読んだ文字（ウェブの測定器の写真 117枚で確かめた時のもの） ---
+
+test('体温計: °F の ° を読み落とした「1018F」は 101.8°F（38.8℃）', () => {
+  assert.equal(extractVitals([at('1018F', 650, 380, 60)]).temperature, 38.8)
+})
+
+test('体温計: 小数点を読み落とし、° を数字と読んだ「4125」「3595」は、いちばん大きな数字なら 41.2・35.9', () => {
+  assert.equal(extractVitals([at('4125', 300, 150, 50), at('The', 480, 160, 20)]).temperature, 41.2)
+  assert.equal(extractVitals([at('3595', 250, 320, 25), at('11.11.202010:11', 430, 380, 23)]).temperature, 35.9)
+})
+
+test('体温計: 小数第2位まである体温（「38.94」= 38.4 の ° を 9 と読んだもの）は、すぐ後ろに ℃ が無ければ採らない', () => {
+  assert.equal(extractVitals([at('38.94', 250, 520, 90), at('1/0', 300, 760, 40)]).temperature, null)
+  assert.equal(extractVitals(plain('36.52℃')).temperature, 36.52)
+})
+
+test('体重計: kg の見えない 93.2〜109.4 の小数は、°F の体温計かもしれないので採らない（96.3°F・102.2°F）', () => {
+  assert.deepEqual(extractVitals([at('96.3', 600, 300, 40)]), NONE)
+  assert.deepEqual(extractVitals([at('102.2', 320, 1250, 90), at('VETOoON', 0, 1150, 60)]), NONE)
+})
+
+test('体重計: 10kg 未満・整数・先頭が 0 の数字（読み落とし・目盛り）は採らない', () => {
+  assert.deepEqual(extractVitals([at('5.0', 500, 500, 100)]), NONE)
+  assert.deepEqual(extractVitals([at('003.3', 300, 1000, 120)]), NONE)
+  assert.deepEqual(extractVitals([at('5', 600, 500, 60), at('0', 700, 500, 60), at('KG', 750, 560, 20)]), NONE)
+})
+
+test('血圧計: オムロンの液晶の横に印刷された基準値「135」「85」は、測った値にしない', () => {
+  const lines = [at('OmROn', 600, 400, 60), at('mmHg', 380, 500, 25), at('135', 300, 560, 40), at('mmHg', 380, 640, 25), at('85', 310, 700, 40)]
+  assert.deepEqual(extractVitals(lines), NONE)
+  const labeled = [at('SYS', 200, 200, 40), at('mmHg', 200, 240, 20), at('135', 60, 380, 40), at('DIA', 200, 400, 40), at('85', 60, 520, 40), at('PULSE', 200, 600, 30)]
+  assert.deepEqual(extractVitals(labeled), NONE)
+})
+
+test('血圧計: 見出しの無い大きな数字がたくさんある写真（針の血圧計の目盛り）からは、血圧を推測しない', () => {
+  const dial = ['100', '160', '60', '20', '200', '230', '200'].map((t, i) => at(t, 100 + (i % 3) * 80, 100 + Math.floor(i / 3) * 60, 30))
+  assert.deepEqual(extractVitals(dial), NONE)
+})

@@ -31,6 +31,9 @@ export interface OcrLine {
   confidence?: number
 }
 
+/** 見出しの無い数字から血圧を決めるのは、大きな数字がこの数までの時だけ（最高・最低・脈拍と、時刻など） */
+const MAX_UNLABELED_BP_NUMBERS = 4
+
 /** これより自信の低い（0〜100）行は使わない */
 const MIN_CONFIDENCE = 40
 
@@ -282,6 +285,12 @@ export function extractVitals(lines: OcrLine[]): VitalsValues {
     }
   })
   bindByPosition(nums, labelBoxes)
+  // オムロンの血圧計の多くは、液晶の横に家庭血圧の基準値「135」「85」が印刷されている。
+  // 液晶の数字が読めないと、これを測った値と取り違えるので、両方が見えた時は、どちらも測った値とみなさない
+  const marks = nums.filter((n) => n.decimals === 0 && (n.value === 135 || n.value === 85))
+  if (marks.some((n) => n.value === 135) && marks.some((n) => n.value === 85)) {
+    for (const n of marks) nums.splice(nums.indexOf(n), 1)
+  }
 
   // 写真の中の大きな数字だけを候補にする（本体に印刷された細かい数字・型番・日時をはじく）
   const maxH = Math.max(0, ...nums.map(heightOf))
@@ -333,6 +342,13 @@ export function extractVitals(lines: OcrLine[]): VitalsValues {
     if (n) {
       values.temperature = accept('temp', n)
       take(n)
+    } else if (!bpSeen && !oxSeen && top && !top.kind && top.decimals === 0 && /^\d{4}$/.test(top.digits)) {
+      // 小数点を読み落とし、すぐ後ろの「°」を数字と読んだ「4125」（41.2°）。いちばん大きな数字の時だけ
+      const v = Math.floor(top.value / 10)
+      if (v >= 340 && v <= 430) {
+        values.temperature = v / 10
+        take(top)
+      }
     }
   }
 
@@ -357,7 +373,8 @@ export function extractVitals(lines: OcrLine[]): VitalsValues {
         values.systolic = s.value
         take(s)
       }
-    } else if (pool.length >= 2) {
+    } else if (pool.length >= 2 && (bpSeen || pool.length <= MAX_UNLABELED_BP_NUMBERS)) {
+      // 「mmHg」「SYS」などが見えないのに大きな数字がたくさんある写真（針の血圧計の目盛り 20・60・100・160…）は、血圧計の液晶ではない
       // いちばん大きな2つ（最高・最低は、脈拍より大きく出る）を上から順に。合わなければ、並びの順に隣どうし
       const big = [...pool].sort((a, b) => heightOf(b) - heightOf(a)).slice(0, 2).sort(readingOrder)
       if (pool.some((n) => n.box) && validPair(big[0], big[1])) pair = [big[0], big[1]]
@@ -410,10 +427,11 @@ export function extractVitals(lines: OcrLine[]): VitalsValues {
   }
 
   // 5. 体重計: kg が見えなくても、ほかに何も読めず、いちばん大きな数字が小数なら体重。
-  // ただし 30〜46 は、体温計の数字を読み違えたもの（37.8 → 31.8）と見分けられないので、kg が見えない時は採らない
+  // ただし 30〜46 は、体温計の数字を読み違えたもの（37.8 → 31.8）と、93.2〜109.4 は、華氏の体温計（°F を読み落とした 98.6）と
+  // 見分けられないので、kg が見えない時は採らない
   if (values.weight === null && !bpSeen && !oxSeen && !tempSeen && Object.values(values).every((v) => v === null)) {
     const top = biggest(nums.filter((n) => free(n) && large(n)))
-    if (top && top.decimals > 0 && !top.kind && !(top.value >= 30 && top.value < 46) && accept('weight', top) !== null) {
+    if (top && top.decimals > 0 && !top.kind && !(top.value >= 30 && top.value < 46) && !(top.value >= 93.2 && top.value <= 109.4) && accept('weight', top) !== null) {
       values.weight = top.value
       take(top)
     }

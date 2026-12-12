@@ -6,7 +6,7 @@
 import { digitLines, inkIsDark, lcdPrepare } from './lcd.ts'
 import { byReadingOrder, detect, largestBoxes, readBoxes, readRotated, recognizeBox, type Box, type PaddleEngine } from './paddle.ts'
 import { boxBlur, type RGBAImage } from './rgbaImage.ts'
-import { extractVitals, type OcrLine } from './vitalsExtract.ts'
+import { extractVitals, fixDigits, normalizeText, type OcrLine } from './vitalsExtract.ts'
 import { hasAnyValue, type VitalsReading } from './vitalsReading.ts'
 
 /** 横倒し・逆さまに撮った写真のために、そのままで読めなかった時に試す向き（右に何回 90度回すか） */
@@ -30,7 +30,13 @@ const LCD_MAX_BOXES = 6
 /** 1つの四角から分ける行の数の上限（血圧計は 3段、時刻などを含めても 4段ほど） */
 const LCD_MAX_LINES = 4
 
-const toBox = (b: { x: number; y: number; w: number; h: number }): Box => ({ x0: b.x, y0: b.y, x1: b.x + b.w, y1: b.y + b.h })
+/** 読み直して数字が食い違った行の自信（値の取り出しで使わない低さ。vitalsExtract.ts の MIN_CONFIDENCE 未満） */
+const LCD_DISAGREE_CONFIDENCE = 30
+
+/** 行の中の数字だけ（読み違えやすい英字は数字に直す） */
+const digitsOf = (text: string) => fixDigits(normalizeText(text)).replace(/[^0-9]/g, '')
+
+const toBox =(b: { x: number; y: number; w: number; h: number }): Box => ({ x0: b.x, y0: b.y, x1: b.x + b.w, y1: b.y + b.h })
 const fromBox = (b: Box) => ({ x: b.x0, y: b.y0, w: b.x1 - b.x0, h: b.y1 - b.y0 })
 
 /** 読み取りの「数字らしさ」（数字の割合 × 自信）。液晶の数字の読み直しで、良い方を選ぶ */
@@ -51,6 +57,17 @@ async function rereadLcd(e: PaddleEngine, img: RGBAImage, lines: OcrLine[], onPr
     .filter((l) => l.box && l.box.h >= long * LCD_MIN_HEIGHT && (l.confidence ?? 0) < LCD_RETRY_CONFIDENCE)
     .sort((a, b) => b.box!.w * b.box!.h - a.box!.w * a.box!.h)
     .slice(0, LCD_MAX_BOXES)
+  // 自信を持って読めた大きな数字も、下ごしらえをして読み直し、数字が食い違えば使わない
+  // （7セグメント・有機 EL の数字の読み違い 98 → 86・99 → 89 は、自信が高くても起こる。違う値を入れるより、空にする）
+  const confident = lines.filter(
+    (l) => l.box && l.box.h >= long * LCD_MIN_HEIGHT && (l.confidence ?? 0) >= LCD_RETRY_CONFIDENCE && /\d/.test(l.text),
+  )
+  for (const l of confident.slice(0, LCD_MAX_BOXES)) {
+    const box = toBox(l.box!)
+    const dark = inkIsDark(img, box)
+    const again = await recognizeBox(e, img, box, (rgb, w, h) => lcdPrepare(rgb, w, h, dark))
+    if (digitsOf(again.text) !== digitsOf(l.text)) l.confidence = Math.min(l.confidence ?? 0, LCD_DISAGREE_CONFIDENCE)
+  }
   if (candidates.length === 0) return lines
   const out = lines.filter((l) => !candidates.includes(l))
   for (let i = 0; i < candidates.length; i++) {

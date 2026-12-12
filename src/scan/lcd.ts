@@ -65,7 +65,8 @@ function findInk(img: RGBAImage, box: Box): Ink | null {
     for (let x = 0; x < w; x++) if (x < bw || y < bw || x >= w - bw || y >= h - bw) border.push(gray[y * w + x])
   }
   border.sort((a, b) => a - b)
-  const dark = border[border.length >> 1] >= quantile(sorted, 0.5)
+  // 背景（縁）が全体の平均より明るければ、字は暗い（字の分だけ平均は背景から離れる）
+  const dark = border[border.length >> 1] >= gray.reduce((s, v) => s + v, 0) / gray.length
   // 周りの平均（積分画像で求める）
   const r = Math.max(4, Math.round(Math.min(w, h) / 8))
   const W = w + 1
@@ -320,10 +321,4 @@ export function lcdPrepare(rgb: Float32Array, w: number, h: number, dark: boolea
 /** 字が背景より暗いか（四角の縁の明るさで決める）。決められない時は null */
 export function inkIsDark(img: RGBAImage, box: Box): boolean | null {
   return findInk(img, box)?.dark ?? null
-}
-export function __debug(img: RGBAImage, box: Box) {
-  const ink = findInk(img, box)!
-  const sw = strokeWidth(ink)
-  const r = Math.max(1, Math.ceil(sw * 0.6))
-  return { sw, r, dark: ink.dark, w: ink.w, h: ink.h, blobs: components(dilate(ink.mask, ink.w, ink.h, r), ink.w, ink.h, false).filter((b) => b.n > 30).map(({ pixels: _p, ...b }) => b) }
 }
