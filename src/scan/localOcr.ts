@@ -60,57 +60,10 @@ async function loadPixels(photo: Blob) {
   }
 }
 
-/** 横倒し・逆さまに撮った写真のために、そのままで読めなかった時に試す向き（右に何回 90度回すか） */
-const ROTATIONS = [1, 3, 2]
 /**
- * そのままで読めなかった時に、文字の場所を探し直す時の画像の長辺と、ぼかす半径（写真の長辺に対する割合）。
- * 液晶の大きな 7セグメントの数字は、線が区切れているので、そのままでは文字として見つからないことがある。
- * ぼかして縮めると線どうしがまとまり、見つかりやすくなる（合成した 7セグメントの画像で確かめた。
- * 血圧計の3段の数字が、そのままでは1つも見つからず、ぼかすと3つとも見つかった）
- */
-const SMALL_DET_SIDE = 480
-const DET_BLUR = 0.01
-
-/**
- * 測定器の写真を読み、値を取り出す。
- * まず写真の向きのまま読み、数字が1つも取り出せなかった時だけ、
- * ぼかして縮めた画像で文字の場所を探し直して読み、それでも駄目なら 90度ずつ回して読み直す
- * （回す時は、文字の場所は探し直さず、最初に見つけた場所を回して使う）
+ * 測定器の写真を読み、値を取り出す（読み取りの手順は readVitals.ts）
  */
 export async function readVitalsLocally(photo: Blob, onProgress?: Listener): Promise<VitalsReading> {
-  const [e, pixels, { detect, largestBoxes, readBoxes, readRotated }, { boxBlur }, { extractVitals }, { hasAnyValue }] = await Promise.all([
-    engine(onProgress),
-    loadPixels(photo),
-    import('./paddle.ts'),
-    import('./rgbaImage.ts'),
-    import('./vitalsExtract.ts'),
-    import('./vitalsReading.ts'),
-  ])
-  const recognizing = (from: number, to: number) => (done: number) => onProgress?.({ phase: 'recognizing', progress: from + (to - from) * done })
-  onProgress?.({ phase: 'recognizing', progress: 0 })
-  const boxes = largestBoxes(await detect(e, pixels))
-  onProgress?.({ phase: 'recognizing', progress: 0.1 })
-  let lines = await readBoxes(e, pixels, boxes, recognizing(0.1, 0.5))
-  let values = extractVitals(lines)
-  if (!hasAnyValue(values)) {
-    const blurred = boxBlur(pixels, Math.round(Math.max(pixels.width, pixels.height) * DET_BLUR))
-    const small = largestBoxes(await detect(e, blurred, SMALL_DET_SIDE))
-    const again = await readBoxes(e, pixels, small, recognizing(0.5, 0.65))
-    const next = extractVitals(again)
-    if (hasAnyValue(next)) {
-      lines = again
-      values = next
-    }
-  }
-  for (let i = 0; i < ROTATIONS.length && !hasAnyValue(values) && boxes.length > 0; i++) {
-    const step = 0.35 / ROTATIONS.length
-    const turned = await readRotated(e, pixels, boxes, ROTATIONS[i], recognizing(0.65 + step * i, 0.65 + step * (i + 1)))
-    const next = extractVitals(turned)
-    if (hasAnyValue(next)) {
-      lines = turned
-      values = next
-    }
-  }
-  onProgress?.({ phase: 'recognizing', progress: 1 })
-  return { values, text: lines.map((l) => l.text).join('\n') }
+  const [e, pixels, { readVitalsFromPixels }] = await Promise.all([engine(onProgress), loadPixels(photo), import('./readVitals.ts')])
+  return readVitalsFromPixels(e, pixels, (progress) => onProgress?.({ phase: 'recognizing', progress }))
 }

@@ -56,6 +56,8 @@ interface Num {
   end: number
   box?: OcrBox
   kind?: Kind
+  /** 同じ行の、すぐ後ろの単位（℃・kg など）で何の値か決まったか */
+  inlineUnit?: boolean
 }
 
 /**
@@ -66,7 +68,8 @@ const LABELS: { kind: Kind; re: RegExp; unit: boolean }[] = [
   { kind: 'bp', re: /mm\s*Hg/gi, unit: true },
   { kind: 'spo2', re: /S\s*[pP]\s*[O0oD]\s*2|酸素/g, unit: false },
   { kind: 'spo2', re: /%/g, unit: true },
-  { kind: 'tempF', re: /[°º]\s*F(?![A-Za-z])|℉/g, unit: true },
+  // 「101.8°F」の ° は小さく、読み落とされて「1018F」になることが多い
+  { kind: 'tempF', re: /[°º]\s*F(?![A-Za-z])|℉|(?<=\d)F(?![A-Za-z])/g, unit: true },
   { kind: 'temp', re: /[°º'`´]\s*C(?![A-Za-z])|℃|(?<=\d)C(?![A-Za-z])|体温/g, unit: true },
   { kind: 'weight', re: /(?<![A-Za-z])kg(?![A-Za-z])|体重/gi, unit: true },
   { kind: 'sys', re: /(?<![A-Za-z])(?:SYS(?:TOLIC)?|[S5]Y[S5])(?![A-Za-z])|最高|収縮期?/gi, unit: false },
@@ -154,19 +157,26 @@ function accept(kind: Kind, n: Num): number | null {
   const v = n.value
   const int = n.decimals === 0
   const intDigits = n.digits.split('.')[0].length
+  // 体温計・体重計の表示は小数第1位まで。小数第2位まであるのは、℃・kg の記号や汚れを数字と読んだもの
+  // （「38.4℃」→「38.94」）が多いので、すぐ後ろに単位が読めた時（婦人体温計の 36.52℃ など）だけ受け付ける
+  const decimalsOk = n.decimals === 1 || (n.decimals === 2 && n.inlineUnit === true)
+  // 先頭が 0 の数字（「03.1」）は、前の字を読み落としたもの
+  const leadingZero = intDigits > 1 && n.digits.startsWith('0')
   switch (kind) {
     case 'temp':
-      if (!int && v >= 34 && v <= 43) return v
+      if (!int && decimalsOk && v >= 34 && v <= 43) return v
       // 小数点を読み落とした「365」は 36.5
       if (int && intDigits === 3 && v >= 340 && v <= 430) return v / 10
       return null
     case 'tempF': {
-      const f = !int ? v : (intDigits === 3 || intDigits === 4) ? v / 10 : NaN
+      const f = !int ? (decimalsOk ? v : NaN) : (intDigits === 3 || intDigits === 4) ? v / 10 : NaN
       if (!(f >= 93.2 && f <= 109.4)) return null
       return Math.round((((f - 32) * 5) / 9) * 10) / 10
     }
     case 'weight':
-      return v >= 1 && v <= 300 && n.decimals <= 2 ? v : null
+      // 体重計の表示は小数（58.4）。整数だけ（「5」「180」）は、目盛り・ほかの表示の数字なので採らない。
+      // 10kg 未満は、読み落とし（「75.6」→「5.6」）のことが多いので採らない
+      return !int && decimalsOk && !leadingZero && v >= 10 && v <= 300 ? v : null
     case 'spo2':
       return int && v >= 70 && v <= 100 ? v : null
     case 'pulse':
@@ -191,10 +201,11 @@ function bindInline(nums: Num[], labels: Label[]): Set<Label> {
     // 後ろの単位（℃・%・kg・bpm）は、その数字のもの。前の見出し（SYS・PR・最高）は、いちばん近いもの
     const unit = after.find((l) => l.kind !== 'bp')
     const head = before.reverse().find((l) => !l.unit)
-    const chosen = unit && accept(unit.kind, n) !== null ? unit : head && accept(head.kind, n) !== null ? head : undefined
+    const chosen = unit && accept(unit.kind, { ...n, inlineUnit: true }) !== null ? unit : head && accept(head.kind, n) !== null ? head : undefined
     const generic = [...after, ...before].find((l) => l.kind === 'bp')
     if (chosen) {
       n.kind = chosen.kind
+      n.inlineUnit = chosen === unit
       used.add(chosen)
     } else if (generic && accept('bp', n) !== null) {
       n.kind = 'bp'

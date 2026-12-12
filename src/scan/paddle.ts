@@ -177,10 +177,17 @@ export async function detect(engine: PaddleEngine, img: RGBAImage, maxSide = eng
 }
 
 /** 1か所を読む。文字と、自信の度合い（0〜100。平均と、いちばん自信の低い文字の中間） */
-export async function recognizeBox(engine: PaddleEngine, img: RGBAImage, box: Box): Promise<{ text: string; confidence: number }> {
+export async function recognizeBox(
+  engine: PaddleEngine,
+  img: RGBAImage,
+  box: Box,
+  /** 読む前の下ごしらえ（認識に渡す大きさにした RGB を受け取り、直したものを返す） */
+  prepare?: (rgb: Float32Array, w: number, h: number) => Float32Array,
+): Promise<{ text: string; confidence: number }> {
   const ratio = (box.x1 - box.x0) / Math.max(1, box.y1 - box.y0)
   const w = Math.max(16, Math.min(REC_MAX_WIDTH, Math.round(REC_HEIGHT * ratio)))
-  const rgb = resizeRgb(img, box, w, REC_HEIGHT)
+  const raw = resizeRgb(img, box, w, REC_HEIGHT)
+  const rgb = prepare ? prepare(raw, w, REC_HEIGHT) : raw
   const input = toPlanes(rgb, w, REC_HEIGHT, [0.5, 0.5, 0.5], [0.5, 0.5, 0.5])
   const out = Object.values(await engine.rec.run({ [engine.rec.inputNames[0]]: engine.tensor(input, [1, 3, REC_HEIGHT, w]) }))[0]
   const steps = out.dims[1]
@@ -239,20 +246,25 @@ export async function readBoxes(
   img: RGBAImage,
   boxes: Box[],
   onProgress?: (done: number) => void,
+  /** 何も読めなかった四角も（文字を空にして）返すか */
+  keepEmpty = false,
 ): Promise<OcrLine[]> {
   const lines: OcrLine[] = []
   for (let i = 0; i < boxes.length; i++) {
     const b = boxes[i]
     const r = await recognizeBox(engine, img, b)
-    if (r.text !== '') lines.push({ text: r.text, confidence: r.confidence, box: { x: b.x0, y: b.y0, w: b.x1 - b.x0, h: b.y1 - b.y0 } })
+    if (r.text !== '' || keepEmpty) lines.push({ text: r.text, confidence: r.confidence, box: { x: b.x0, y: b.y0, w: b.x1 - b.x0, h: b.y1 - b.y0 } })
     onProgress?.((i + 1) / boxes.length)
   }
-  // 上から下へ。ほぼ同じ高さ（字の高さの半分以内）に並ぶものは、左から右へ
-  return lines.sort((a, b) => {
-    const ay = a.box!.y + a.box!.h / 2
-    const by = b.box!.y + b.box!.h / 2
-    return Math.abs(ay - by) < Math.min(a.box!.h, b.box!.h) * 0.5 ? a.box!.x - b.box!.x : ay - by
-  })
+  return lines.sort(byReadingOrder)
+}
+
+/** 上から下へ。ほぼ同じ高さ（字の高さの半分以内）に並ぶものは、左から右へ */
+export function byReadingOrder(a: OcrLine, b: OcrLine): number {
+  if (!a.box || !b.box) return 0
+  const ay = a.box.y + a.box.h / 2
+  const by = b.box.y + b.box.h / 2
+  return Math.abs(ay - by) < Math.min(a.box.h, b.box.h) * 0.5 ? a.box.x - b.box.x : ay - by
 }
 
 /** 画像を右に times 回（90度ずつ）回して読む。文字の場所は、回す前に探したものを回して使い回す */
@@ -262,8 +274,9 @@ export function readRotated(
   boxes: Box[],
   times: number,
   onProgress?: (done: number) => void,
+  keepEmpty = false,
 ): Promise<OcrLine[]> {
   const image = rotate90(img, times)
   const turned = boxes.map((b) => rotateBox(b, img.width, img.height, times))
-  return readBoxes(engine, image, turned, onProgress)
+  return readBoxes(engine, image, turned, onProgress, keepEmpty)
 }
