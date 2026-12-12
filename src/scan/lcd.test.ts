@@ -31,7 +31,7 @@ function eight(x: number, y: number, s: number): [number, number, number, number
 test('液晶の3段の数字（1つの四角）を、1行ずつの四角に分ける', () => {
   const blocks = [...eight(20, 10, 24), ...eight(52, 10, 24), ...eight(84, 10, 24), ...eight(52, 75, 24), ...eight(84, 75, 24), ...eight(70, 140, 16), ...eight(94, 140, 16)]
   const img = lcd(130, 190, blocks)
-  const lines = digitLines(img, { x0: 0, y0: 0, x1: 130, y1: 190 })
+  const { lines } = digitLines(img, { x0: 0, y0: 0, x1: 130, y1: 190 })
   assert.equal(lines.length, 3)
   // 上から順に、それぞれの段の数字を含む
   assert.ok(lines[0].y0 <= 10 && lines[0].y1 >= 58)

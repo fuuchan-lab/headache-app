@@ -52,6 +52,13 @@ export const TIMEOUT_MS = 60_000
  * fetch で JSON を送り、JSON で受け取る（Gemini・OpenAI 用。SDK を使わず軽くする）。
  * 混み合い（429・5xx）の時は1回だけ待って送り直す。401・403 はキーの誤りとして扱う
  */
+/** 指定の時間で通信を打ち切る合図。AbortSignal.timeout は古い Safari（iOS 15 など）に無いので、自前で作る */
+function timeoutSignal(ms: number): AbortSignal {
+  const c = new AbortController()
+  setTimeout(() => c.abort(), ms)
+  return c.signal
+}
+
 export async function postJson(
   url: string,
   headers: Record<string, string>,
@@ -65,7 +72,7 @@ export async function postJson(
         method: body === undefined ? 'GET' : 'POST',
         headers: body === undefined ? headers : { 'Content-Type': 'application/json', ...headers },
         body: body === undefined ? undefined : JSON.stringify(body),
-        signal: AbortSignal.timeout(body === undefined ? 20_000 : TIMEOUT_MS),
+        signal: timeoutSignal(body === undefined ? 20_000 : TIMEOUT_MS),
       })
     } catch (e) {
       throw new AiReadError('failed', e instanceof Error ? e.message : String(e))

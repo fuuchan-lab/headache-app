@@ -65,20 +65,22 @@ interface Num {
 
 /**
  * 何の値かを表す文字。上から順に探し、見つけた所は空白で消す（同じ文字を数字や別の見出しと読まないため）。
- * OCR は 7セグメントでない小さな印刷の字でも、O と 0、S と 5 などを取り違えるので、両方を受け付ける
+ * OCR は 7セグメントでない小さな印刷の字でも、O と 0、S と 5 などを取り違えるので、両方を受け付ける。
+ * 正規表現の後読みは iOS 15 の Safari で使えない（読み込むだけで構文エラーになる）ので、
+ * 「直前の文字」は最初の () で取り込み、見出しの位置からは除く（findLabels）
  */
 const LABELS: { kind: Kind; re: RegExp; unit: boolean }[] = [
   { kind: 'bp', re: /mm\s*Hg/gi, unit: true },
   { kind: 'spo2', re: /S\s*[pP]\s*[O0oD]\s*2|酸素/g, unit: false },
   { kind: 'spo2', re: /%/g, unit: true },
   // 「101.8°F」の ° は小さく、読み落とされて「1018F」になることが多い
-  { kind: 'tempF', re: /[°º]\s*F(?![A-Za-z])|℉|(?<=\d)F(?![A-Za-z])/g, unit: true },
-  { kind: 'temp', re: /[°º'`´]\s*C(?![A-Za-z])|℃|(?<=\d)C(?![A-Za-z])|体温/g, unit: true },
-  { kind: 'weight', re: /(?<![A-Za-z])kg(?![A-Za-z])|体重/gi, unit: true },
-  { kind: 'sys', re: /(?<![A-Za-z])(?:SYS(?:TOLIC)?|[S5]Y[S5])(?![A-Za-z])|最高|収縮期?/gi, unit: false },
-  { kind: 'dia', re: /(?<![A-Za-z])(?:DIA(?:STOLIC)?|D[I1l]A)(?![A-Za-z])|最低|拡張期?/gi, unit: false },
-  { kind: 'pulse', re: /(?<![A-Za-z])bpm(?![A-Za-z])|\/\s*min|拍\s*\/\s*分/gi, unit: true },
-  { kind: 'pulse', re: /PR\s*bpm|PUL(?:SE)?|(?<![A-Za-z])PR(?![A-Za-z])|脈拍|心拍|脈/gi, unit: false },
+  { kind: 'tempF', re: /[°º]\s*[Ff](?![A-Za-z])|℉|(\d)[Ff](?![A-Za-z])/g, unit: true },
+  { kind: 'temp', re: /[°º'`´]\s*C(?![A-Za-z])|℃|(\d)C(?![A-Za-z])|体温/g, unit: true },
+  { kind: 'weight', re: /(^|[^A-Za-z])kg(?![A-Za-z])|体重/gi, unit: true },
+  { kind: 'sys', re: /(^|[^A-Za-z])(?:SYS(?:TOL[A-Za-z]*)?|[S5]Y[S5])(?![A-Za-z])|最高|収縮期?/gi, unit: false },
+  { kind: 'dia', re: /(^|[^A-Za-z])(?:DIA(?:STOL[A-Za-z]*)?|D[I1l]A)(?![A-Za-z])|最低|拡張期?/gi, unit: false },
+  { kind: 'pulse', re: /(^|[^A-Za-z])bpm(?![A-Za-z])|\/\s*min|拍\s*\/\s*分/gi, unit: true },
+  { kind: 'pulse', re: /PR\s*bpm|PUL(?:SE)?|(^|[^A-Za-z])PR(?![A-Za-z])|脈拍|心拍|脈/gi, unit: false },
 ]
 
 /** 7セグメントの数字を、OCR が英字と読み違えやすい組み合わせ */
@@ -92,14 +94,16 @@ const CONFUSABLE: Record<string, string> = {
   B: '8',
   g: '9', q: '9',
 }
-/** 数字の並び（読み違えやすい英字を含む）。英字・数字の途中から始まる並び（「C232」の「32」）は採らない */
-const NUMERIC_RUN = /(?<![\p{L}\p{N}.])[0-9OoDQlIi|!ZzYSsGbBgq.]+(?![\p{L}\p{N}])/gu
+/** 数字の並び（読み違えやすい英字を含む）。英字・数字の途中から始まる並び（「C232」の「32」）は採らない（findNumbers で確かめる） */
+const NUMERIC_RUN = /[0-9OoDQlIi|!ZzYSsGbBgq.]+(?![\p{L}\p{N}])/gu
+/** 数字の並びの直前に来てはいけない文字（英字・数字・小数点） */
+const RUN_BLOCKER = /[\p{L}\p{N}.]/u
 
 /** 全角を半角に、℃ を °C に、小数点の読み違え（, ・ ·）を . にそろえる */
 export function normalizeText(text: string): string {
   return text
     .normalize('NFKC')
-    .replace(/(?<=\d)[,·•・](?=\d)/g, '.')
+    .replace(/(\d)[,·•・](?=\d)/g, '$1.')
     .trim()
 }
 
@@ -114,9 +118,16 @@ function findLabels(text: string): { labels: Label[]; masked: string } {
   const labels: Label[] = []
   for (const { kind, re, unit } of LABELS) {
     for (const m of masked.matchAll(re)) {
-      labels.push({ kind, start: m.index, end: m.index + m[0].length, unit })
+      // 最初の () は直前の文字（後読みの代わり）。見出しの位置には含めない
+      const skip = m[1]?.length ?? 0
+      labels.push({ kind, start: m.index + skip, end: m.index + m[0].length, unit })
     }
-    masked = masked.replace(re, (s) => ' '.repeat(s.length))
+    masked = masked.replace(re, (...args: unknown[]) => {
+      const s = args[0] as string
+      // () の無い正規表現では、2番目は一致した位置（数）になる
+      const before = typeof args[1] === 'string' ? args[1] : ''
+      return before + ' '.repeat(s.length - before.length)
+    })
   }
   return { labels: labels.sort((a, b) => a.start - b.start), masked }
 }
@@ -128,6 +139,12 @@ function findNumbers(masked: string, line: number, box: OcrBox | undefined): Num
   for (const m of masked.matchAll(NUMERIC_RUN)) {
     let run = m[0]
     let start = m.index
+    // 英字・数字・小数点のすぐ後ろから始まる部分は、並びの途中（「C232」）。直前がそれ以外になる所まで進める
+    // （正規表現の後読みの代わり。並びの中の「|」「!」の後ろからは、数字として始められる）
+    while (run !== '' && RUN_BLOCKER.test(masked[start - 1] ?? '')) {
+      run = run.slice(1)
+      start++
+    }
     // 前後の小数点は、数字の一部ではない
     const lead = run.length - run.replace(/^\.+/, '').length
     run = run.replace(/^\.+/, '')
@@ -162,7 +179,7 @@ function accept(kind: Kind, n: Num): number | null {
   const intDigits = n.digits.split('.')[0].length
   // 体温計・体重計の表示は小数第1位まで。小数第2位まであるのは、℃・kg の記号や汚れを数字と読んだもの
   // （「38.4℃」→「38.94」）が多いので、すぐ後ろに単位が読めた時（婦人体温計の 36.52℃ など）だけ受け付ける
-  const decimalsOk = n.decimals === 1 || (n.decimals === 2 && n.inlineUnit === true)
+  const decimalsOk = n.decimals === 1 || (n.decimals === 2 && (n.inlineUnit === true || n.digits.endsWith('0')))
   // 先頭が 0 の数字（「03.1」）は、前の字を読み落としたもの
   const leadingZero = intDigits > 1 && n.digits.startsWith('0')
   switch (kind) {
@@ -228,27 +245,56 @@ function bindInline(nums: Num[], labels: Label[]): Set<Label> {
 
 /**
  * 数字の無い四角の見出し（数字の左や上に小さく印刷された「SYS」「%SpO2」）を、近い数字に結びつける。
- * 近さは、数字の字の高さを単位にした、横のすき間＋縦のずれ×2（同じ高さに並ぶものを優先する）
+ * 近さは、数字の字の高さを単位にした、横のすき間＋縦のすき間×1.5＋中心の縦のずれ×0.5。
+ * 1つの種類には1つの数字だけ。いちばん近いものから順に決めると、横に並んだ表示（最高・最低・脈拍が左から右）で
+ * 隣の見出しに取られることがあるので、全体の近さの合計がいちばん良い組み合わせを選ぶ
  */
+const MAX_LABEL_COST = 2.5
+
 function bindByPosition(nums: Num[], labelBoxes: { kind: Kind; box: OcrBox }[]): void {
-  const pairs: { n: Num; l: { kind: Kind; box: OcrBox }; cost: number }[] = []
-  for (const l of labelBoxes) {
-    for (const n of nums) {
-      if (n.kind || !n.box || accept(l.kind, n) === null) continue
-      const h = n.box.h
-      const gapX = Math.max(0, l.box.x - (n.box.x + n.box.w), n.box.x - (l.box.x + l.box.w)) / h
-      const dy = Math.abs(l.box.y + l.box.h / 2 - (n.box.y + n.box.h / 2)) / h
-      const cost = gapX + 2 * dy
-      if (cost <= 2.5) pairs.push({ n, l, cost })
+  const costOf = (n: Num, box: OcrBox) => {
+    const h = n.box!.h
+    const gapX = Math.max(0, box.x - (n.box!.x + n.box!.w), n.box!.x - (box.x + box.w)) / h
+    // 縦は、四角どうしのすき間（見出しが数字の真上・真横にあれば 0）と、中心のずれの両方で測る
+    const gapY = Math.max(0, box.y - (n.box!.y + n.box!.h), n.box!.y - (box.y + box.h)) / h
+    const dy = Math.abs(box.y + box.h / 2 - (n.box!.y + n.box!.h / 2)) / h
+    return gapX + 1.5 * gapY + 0.5 * dy
+  }
+  const kinds = [...new Set(labelBoxes.map((l) => l.kind))]
+  // 種類ごとの候補（近い順に4つまで）
+  const options = kinds.map((kind) =>
+    nums
+      .filter((n) => !n.kind && n.box && accept(kind, n) !== null)
+      .map((n) => ({ n, cost: Math.min(...labelBoxes.filter((l) => l.kind === kind).map((l) => costOf(n, l.box))) }))
+      .filter((o) => o.cost <= MAX_LABEL_COST)
+      .sort((a, b) => a.cost - b.cost)
+      .slice(0, 4),
+  )
+  let best: (Num | null)[] = kinds.map(() => null)
+  let bestScore = 0
+  const chosen: (Num | null)[] = []
+  const search = (i: number, score: number) => {
+    if (i === kinds.length) {
+      if (score > bestScore) {
+        bestScore = score
+        best = [...chosen]
+      }
+      return
+    }
+    chosen.push(null)
+    search(i + 1, score)
+    chosen.pop()
+    for (const o of options[i]) {
+      if (chosen.includes(o.n)) continue
+      chosen.push(o.n)
+      search(i + 1, score + (MAX_LABEL_COST - o.cost) + 0.01)
+      chosen.pop()
     }
   }
-  pairs.sort((a, b) => a.cost - b.cost)
-  const usedLabels = new Set<object>()
-  for (const { n, l } of pairs) {
-    if (n.kind || usedLabels.has(l)) continue
-    n.kind = l.kind
-    usedLabels.add(l)
-  }
+  search(0, 0)
+  best.forEach((n, i) => {
+    if (n) n.kind = kinds[i]
+  })
 }
 
 /** 読んだ順（上から下・左から右）。位置が分からない時は、渡された行の順 */
@@ -284,13 +330,14 @@ export function extractVitals(lines: OcrLine[]): VitalsValues {
       if (kinds.size === 1) labelBoxes.push({ kind: [...kinds][0], box: line.box })
     }
   })
-  bindByPosition(nums, labelBoxes)
   // オムロンの血圧計の多くは、液晶の横に家庭血圧の基準値「135」「85」が印刷されている。
   // 液晶の数字が読めないと、これを測った値と取り違えるので、両方が見えた時は、どちらも測った値とみなさない
-  const marks = nums.filter((n) => n.decimals === 0 && (n.value === 135 || n.value === 85))
-  if (marks.some((n) => n.value === 135) && marks.some((n) => n.value === 85)) {
-    for (const n of marks) nums.splice(nums.indexOf(n), 1)
+  // （「-135」のように目盛りの線と続けて読まれることもあるので、読んだ文字そのもので確かめる）
+  const allText = lines.map((l) => normalizeText(l.text)).join(' ')
+  if (/(^|\D)135(?!\d)/.test(allText) && /(^|\D)85(?!\d)/.test(allText)) {
+    for (const n of nums.filter((n) => n.decimals === 0 && (n.value === 135 || n.value === 85))) nums.splice(nums.indexOf(n), 1)
   }
+  bindByPosition(nums, labelBoxes)
 
   // 写真の中の大きな数字だけを候補にする（本体に印刷された細かい数字・型番・日時をはじく）
   const maxH = Math.max(0, ...nums.map(heightOf))
@@ -342,13 +389,6 @@ export function extractVitals(lines: OcrLine[]): VitalsValues {
     if (n) {
       values.temperature = accept('temp', n)
       take(n)
-    } else if (!bpSeen && !oxSeen && top && !top.kind && top.decimals === 0 && /^\d{4}$/.test(top.digits)) {
-      // 小数点を読み落とし、すぐ後ろの「°」を数字と読んだ「4125」（41.2°）。いちばん大きな数字の時だけ
-      const v = Math.floor(top.value / 10)
-      if (v >= 340 && v <= 430) {
-        values.temperature = v / 10
-        take(top)
-      }
     }
   }
 
@@ -397,8 +437,11 @@ export function extractVitals(lines: OcrLine[]): VitalsValues {
       }
     }
   }
+  // 最低だけ読めて最高が読めない時は、最低も使わない（最高の位置の数字を読めなかった写真では、
+  // 最低の見出しに結びついた数字が、測定中のカフ圧などのことがある）
+  if (values.systolic === null && values.diastolic !== null) values.diastolic = null
   // 血圧が分かっていて、脈拍だけ見出しが無い時は、最低の後の数字
-  if (values.pulse === null && values.diastolic !== null && (bpSeen || values.systolic !== null)) {
+  if (values.pulse === null && values.diastolic !== null && values.systolic !== null) {
     const diaNum = nums.find((n) => used.has(n) && n.value === values.diastolic && n.decimals === 0)
     const p = pool.find((n) => free(n) && (!diaNum || readingOrder(diaNum, n) < 0) && accept('pulse', n) !== null)
     if (p) {
@@ -427,11 +470,11 @@ export function extractVitals(lines: OcrLine[]): VitalsValues {
   }
 
   // 5. 体重計: kg が見えなくても、ほかに何も読めず、いちばん大きな数字が小数なら体重。
-  // ただし 30〜46 は、体温計の数字を読み違えたもの（37.8 → 31.8）と、93.2〜109.4 は、華氏の体温計（°F を読み落とした 98.6）と
-  // 見分けられないので、kg が見えない時は採らない
+  // ただし 30〜46 は、体温計の数字を読み違えたもの（37.8 → 31.8）と、93.2〜109.4 は、華氏の体温計（°F を読み落とした 98.6）と、
+  // 150 以上はポンド表示（175.6 lb）と、20 未満はストーン表示（11.3 st）と見分けられないので、kg が見えない時は採らない
   if (values.weight === null && !bpSeen && !oxSeen && !tempSeen && Object.values(values).every((v) => v === null)) {
     const top = biggest(nums.filter((n) => free(n) && large(n)))
-    if (top && top.decimals > 0 && !top.kind && !(top.value >= 30 && top.value < 46) && !(top.value >= 93.2 && top.value <= 109.4) && accept('weight', top) !== null) {
+    if (top && top.decimals > 0 && !top.kind && top.value >= 20 && top.value < 150 && !(top.value >= 30 && top.value < 46) && !(top.value >= 93.2 && top.value <= 109.4) && accept('weight', top) !== null) {
       values.weight = top.value
       take(top)
     }

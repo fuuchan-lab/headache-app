@@ -50,6 +50,8 @@ const REC_MAX_WIDTH = 1600
  * 測った値は大きな字なので、小さい四角まで全部読んで時間をかけない
  */
 const MAX_BOXES = 40
+/** 読む四角の、字の高さに対する長さの上限（これより長い行は、測った値ではない説明書きの文） */
+const MAX_ASPECT = 16
 
 /** 画像を w×h に縮める・広げる（周りの画素をならして読む。大きく縮める時は、縮める分だけ広くならす） */
 export function resizeRgb(img: RGBAImage, box: Box, w: number, h: number): Float32Array {
@@ -230,11 +232,17 @@ export function rotateBox(b: Box, width: number, height: number, times: number):
   return b
 }
 
-/** 大きい四角から順に、上限の数まで（細かい印刷の字を読む時間を省く） */
+/**
+ * 字の高さが大きい四角から順に、上限の数まで（細かい印刷の字を読む時間を省く）。
+ * 測った値は大きな字の短い並びなので、字の高さの割にとても長い行（説明書きの文）は読まない
+ * （認識の時間は行の長さに比例するので、長い行を読まないだけで速くなる）
+ */
 export function largestBoxes(boxes: Box[], max = MAX_BOXES): Box[] {
-  if (boxes.length <= max) return boxes
-  const area = (b: Box) => (b.x1 - b.x0) * (b.y1 - b.y0)
-  return [...boxes].sort((a, b) => area(b) - area(a)).slice(0, max)
+  const height = (b: Box) => b.y1 - b.y0
+  const area = (b: Box) => (b.x1 - b.x0) * height(b)
+  const short = boxes.filter((b) => b.x1 - b.x0 <= height(b) * MAX_ASPECT)
+  if (short.length <= max) return short
+  return [...short].sort((a, b) => height(b) - height(a) || area(b) - area(a)).slice(0, max)
 }
 
 /**

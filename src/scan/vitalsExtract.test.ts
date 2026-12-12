@@ -224,9 +224,9 @@ test('体温計: °F の ° を読み落とした「1018F」は 101.8°F（38.8�
   assert.equal(extractVitals([at('1018F', 650, 380, 60)]).temperature, 38.8)
 })
 
-test('体温計: 小数点を読み落とし、° を数字と読んだ「4125」「3595」は、いちばん大きな数字なら 41.2・35.9', () => {
-  assert.equal(extractVitals([at('4125', 300, 150, 50), at('The', 480, 160, 20)]).temperature, 41.2)
-  assert.equal(extractVitals([at('3595', 250, 320, 25), at('11.11.202010:11', 430, 380, 23)]).temperature, 35.9)
+test('体温計: 小数点を読み落とし、° を数字と読んだらしい「4125」「3595」は、桁を推測せず空にする', () => {
+  assert.equal(extractVitals([at('4125', 300, 150, 50), at('The', 480, 160, 20)]).temperature, null)
+  assert.equal(extractVitals([at('3595', 250, 320, 25), at('11.11.202010:11', 430, 380, 23)]).temperature, null)
 })
 
 test('体温計: 小数第2位まである体温（「38.94」= 38.4 の ° を 9 と読んだもの）は、すぐ後ろに ℃ が無ければ採らない', () => {
@@ -255,4 +255,40 @@ test('血圧計: オムロンの液晶の横に印刷された基準値「135」
 test('血圧計: 見出しの無い大きな数字がたくさんある写真（針の血圧計の目盛り）からは、血圧を推測しない', () => {
   const dial = ['100', '160', '60', '20', '200', '230', '200'].map((t, i) => at(t, 100 + (i % 3) * 80, 100 + Math.floor(i / 3) * 60, 30))
   assert.deepEqual(extractVitals(dial), NONE)
+})
+
+test('体温計: 小文字の f（「98.6f」）も華氏', () => {
+  assert.equal(extractVitals([at('98.6f', 300, 300, 60)]).temperature, 37)
+})
+
+test('血圧計: 最低だけ読めて最高が読めない時は、空（測定中のカフ圧「49」）。最高だけなら最高は入れる', () => {
+  const inflating = [at('最高', 100, 200, 30), at('血庄', 100, 230, 30), at('49', 250, 220, 60), at('最低', 100, 300, 30), at('mmHg', 100, 330, 20)]
+  assert.deepEqual(extractVitals(inflating), NONE)
+  assert.deepEqual(extractVitals(plain('SYS 128', 'PULSE 105')), { ...NONE, systolic: 128, pulse: 105 })
+  assert.deepEqual(extractVitals(plain('DIA 85', 'PULSE 84')), { ...NONE, pulse: 84 })
+})
+
+test('血圧計: 目盛りの線と続けて読まれた「-135」と「85」も、印刷の基準値として除く', () => {
+  const lines = [at('49', 250, 220, 60), at('-135', 400, 230, 20), at('最低', 100, 300, 30), at('85', 400, 330, 20), at('脈拍', 100, 400, 30)]
+  assert.deepEqual(extractVitals(lines), NONE)
+})
+
+test('体重計: kg が見えない 150 以上（ポンド）・20 未満（ストーン）の小数は採らない', () => {
+  assert.deepEqual(extractVitals([at('175.6', 300, 300, 60), at('TANITA', 300, 200, 20)]), NONE)
+  assert.deepEqual(extractVitals([at('11.3', 300, 300, 60), at('EKS', 300, 400, 20)]), NONE)
+  assert.deepEqual(extractVitals([at('65.0', 300, 300, 60), at('kg', 450, 300, 30)]), { ...NONE, weight: 65 })
+})
+
+test('血圧計: 横に並んだ表示（Systolic・Diastole・Pulse Rate の下に数字）を、見出しの真下の数字に結びつける', () => {
+  const lines = [
+    at('Systolic', 125, 154, 26, 56),
+    at('Diastole', 188, 163, 31, 64),
+    at('Pulse', 269, 178, 25, 44),
+    at('159', 128, 186, 38, 53),
+    at('Rate', 270, 192, 21, 38),
+    at('99', 205, 200, 33, 41),
+    at('BPM', 275, 204, 13, 25),
+    at('76', 282, 217, 26, 30),
+  ]
+  assert.deepEqual(extractVitals(lines), { ...NONE, systolic: 159, diastolic: 99, pulse: 76 })
 })

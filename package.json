@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.129.0",
+    "fflate": "^0.8.4",
     "idb": "^8.0.3",
     "onnxruntime-web": "^1.24.3",
     "onnxruntime-web-legacy": "npm:onnxruntime-web@1.18.0",

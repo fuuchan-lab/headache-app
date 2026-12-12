@@ -5,6 +5,8 @@ import { VitePWA } from 'vite-plugin-pwa'
 // https://vite.dev/config/
 export default defineConfig({
   base: './',
+  // iPhone 7（iOS 15 までしか上がらない）でも動くよう、Safari 15 で読める書き方に変換する
+  build: { target: ['es2021', 'safari15', 'chrome100'] },
   plugins: [
     react(),
     VitePWA({

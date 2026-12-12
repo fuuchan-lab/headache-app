@@ -3,14 +3,17 @@
  * ブラウザ機能には触れない（ONNX Runtime のモデルは呼び出し側から渡す）ので、Node でも同じ手順で試せる。
  * 写真を画素にする部分と、モデルの読み込みは localOcr.ts
  */
-import { digitLines, inkIsDark, lcdPrepare } from './lcd.ts'
+import { digitLines, inkIsDark, lcdPrepare, readSevenSegment } from './lcd.ts'
 import { byReadingOrder, detect, largestBoxes, readBoxes, readRotated, recognizeBox, type Box, type PaddleEngine } from './paddle.ts'
 import { boxBlur, type RGBAImage } from './rgbaImage.ts'
 import { extractVitals, fixDigits, normalizeText, type OcrLine } from './vitalsExtract.ts'
 import { hasAnyValue, type VitalsReading } from './vitalsReading.ts'
 
 /** 横倒し・逆さまに撮った写真のために、そのままで読めなかった時に試す向き（右に何回 90度回すか） */
-const ROTATIONS = [1, 3, 2]
+const ROTATIONS = [1, 3]
+/** 回して読む四角の条件（縦が横の何倍以上か）と数 */
+const ROTATE_MIN_TALL = 1.2
+const ROTATE_MAX_BOXES = 8
 /**
  * そのままで読めなかった時に、文字の場所を探し直す時の画像の長辺と、ぼかす半径（写真の長辺に対する割合）。
  * 液晶の大きな 7セグメントの数字は、線が区切れているので、そのままでは文字として見つからないことがある。
@@ -18,6 +21,8 @@ const ROTATIONS = [1, 3, 2]
  * 血圧計の3段の数字が、そのままでは1つも見つからず、ぼかすと3つとも見つかった）
  */
 const SMALL_DET_SIDE = 480
+/** ぼかして探し直した時に読む四角の数（大きな数字を探すので、字の高さが大きいものだけ） */
+const BLUR_MAX_BOXES = 12
 const DET_BLUR = 0.01
 
 /**
@@ -36,7 +41,10 @@ const LCD_DISAGREE_CONFIDENCE = 30
 /** 行の中の数字だけ（読み違えやすい英字は数字に直す） */
 const digitsOf = (text: string) => fixDigits(normalizeText(text)).replace(/[^0-9]/g, '')
 
-const toBox =(b: { x: number; y: number; w: number; h: number }): Box => ({ x0: b.x, y0: b.y, x1: b.x + b.w, y1: b.y + b.h })
+/** 7セグメントの線の点き方から読めた数字の自信（文字を読むモデルと食い違わない時だけ使う） */
+const SEVEN_SEGMENT_CONFIDENCE = 80
+
+const toBox = (b: { x: number; y: number; w: number; h: number }): Box => ({ x0: b.x, y0: b.y, x1: b.x + b.w, y1: b.y + b.h })
 const fromBox = (b: Box) => ({ x: b.x0, y: b.y0, w: b.x1 - b.x0, h: b.y1 - b.y0 })
 
 /** 読み取りの「数字らしさ」（数字の割合 × 自信）。液晶の数字の読み直しで、良い方を選ぶ */
@@ -65,21 +73,37 @@ async function rereadLcd(e: PaddleEngine, img: RGBAImage, lines: OcrLine[], onPr
   for (const l of confident.slice(0, LCD_MAX_BOXES)) {
     const box = toBox(l.box!)
     const dark = inkIsDark(img, box)
+    const digits = digitsOf(l.text)
+    // 線の点き方からも読み、食い違えば使わない（読めない時は、下ごしらえをした読み直しと比べる）
+    const { lines: rows } = dark === null ? { lines: [] } : digitLines(img, box)
+    const seven = rows.length === 1 && dark !== null ? readSevenSegment(img, rows[0], dark) : null
+    if (seven !== null) {
+      if (seven.replace('.', '') !== digits) l.confidence = Math.min(l.confidence ?? 0, LCD_DISAGREE_CONFIDENCE)
+      continue
+    }
     const again = await recognizeBox(e, img, box, (rgb, w, h) => lcdPrepare(rgb, w, h, dark))
-    if (digitsOf(again.text) !== digitsOf(l.text)) l.confidence = Math.min(l.confidence ?? 0, LCD_DISAGREE_CONFIDENCE)
+    if (digitsOf(again.text) !== digits) l.confidence = Math.min(l.confidence ?? 0, LCD_DISAGREE_CONFIDENCE)
   }
   if (candidates.length === 0) return lines
   const out = lines.filter((l) => !candidates.includes(l))
   for (let i = 0; i < candidates.length; i++) {
     const c = candidates[i]
     const box = toBox(c.box!)
-    const split = digitLines(img, box).slice(0, LCD_MAX_LINES)
+    const { lines: found, dark } = digitLines(img, box)
+    const split = found.slice(0, LCD_MAX_LINES)
     const read: OcrLine[] = []
     for (const lb of split.length > 0 ? split : [box]) {
-      const dark = inkIsDark(img, lb)
       const plain = split.length > 0 ? await recognizeBox(e, img, lb) : { text: c.text, confidence: c.confidence ?? 0 }
       const prepared = await recognizeBox(e, img, lb, (rgb, w, h) => lcdPrepare(rgb, w, h, dark))
-      const best = digitScore(prepared) >= digitScore(plain) ? prepared : plain
+      let best = digitScore(prepared) >= digitScore(plain) ? prepared : plain
+      const seven = dark === null ? null : readSevenSegment(img, lb, dark)
+      if (seven !== null) {
+        const ocr = digitsOf(best.text)
+        if (ocr === seven.replace('.', '')) best = { text: seven, confidence: Math.max(best.confidence, SEVEN_SEGMENT_CONFIDENCE) }
+        // 文字を読むモデルが自信を持って別の数字を読んだ時は、どちらも使わない
+        else if (best.confidence >= LCD_RETRY_CONFIDENCE && ocr !== '') best = { text: best.text, confidence: LCD_DISAGREE_CONFIDENCE }
+        else best = { text: seven, confidence: SEVEN_SEGMENT_CONFIDENCE }
+      }
       if (best.text !== '') read.push({ text: best.text, confidence: best.confidence, box: fromBox(lb) })
     }
     if (read.some((l) => /\d/.test(l.text))) out.push(...read)
@@ -117,7 +141,7 @@ export async function readOcrLines(
   let values = extractVitals(lines)
   if (!hasAnyValue(values)) {
     const blurred = boxBlur(pixels, Math.round(Math.max(pixels.width, pixels.height) * DET_BLUR))
-    const small = largestBoxes(await detect(e, blurred, SMALL_DET_SIDE))
+    const small = largestBoxes(await detect(e, blurred, SMALL_DET_SIDE), BLUR_MAX_BOXES)
     const again = withText(await rereadLcd(e, pixels, await readBoxes(e, pixels, small, recognizing(0.5, 0.6), true), recognizing(0.6, 0.65)))
     const next = extractVitals(again)
     if (hasAnyValue(next)) {
@@ -125,9 +149,14 @@ export async function readOcrLines(
       values = next
     }
   }
-  for (let i = 0; i < ROTATIONS.length && !hasAnyValue(values) && boxes.length > 0; i++) {
+  // 回して読むのは、縦長の四角（横倒しに写った行）だけ。横長の四角を回しても、字は読めない
+  const tall = largestBoxes(
+    boxes.filter((b) => b.y1 - b.y0 > (b.x1 - b.x0) * ROTATE_MIN_TALL),
+    ROTATE_MAX_BOXES,
+  )
+  for (let i = 0; i < ROTATIONS.length && !hasAnyValue(values) && tall.length > 0; i++) {
     const step = 0.35 / ROTATIONS.length
-    const turned = await readRotated(e, pixels, boxes, ROTATIONS[i], recognizing(0.65 + step * i, 0.65 + step * (i + 1)))
+    const turned = await readRotated(e, pixels, tall, ROTATIONS[i], recognizing(0.65 + step * i, 0.65 + step * (i + 1)))
     const next = extractVitals(turned)
     if (hasAnyValue(next)) {
       lines = turned

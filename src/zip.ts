@@ -33,6 +33,11 @@ async function deflate(data: Uint8Array): Promise<Uint8Array | null> {
 }
 
 async function inflate(data: Uint8Array): Promise<Uint8Array> {
+  // 古い Safari（iOS 16.3 以前。iPhone 7 など）には DecompressionStream が無いので、JS の展開（fflate）を使う
+  if (typeof DecompressionStream === 'undefined') {
+    const { inflateSync } = await import('fflate')
+    return inflateSync(data)
+  }
   const stream = new Blob([data.slice()]).stream().pipeThrough(new DecompressionStream('deflate-raw'))
   return new Uint8Array(await new Response(stream).arrayBuffer())
 }

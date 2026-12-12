@@ -134,19 +134,19 @@ function strokeWidth(ink: Ink): number {
   return Number.isFinite(sw) ? sw : 1
 }
 
-/** 字の画素を r だけ太らせる（縦横に。区切れた 7セグメントの線を1つの字にまとめる） */
-function dilate(mask: Uint8Array, w: number, h: number, r: number): Uint8Array {
+/** 字の画素を、横に rx・縦に ry だけ太らせる（区切れた 7セグメントの線を1つの字にまとめる） */
+function dilate(mask: Uint8Array, w: number, h: number, rx: number, ry = rx): Uint8Array {
   const tmp = new Uint8Array(mask.length)
   for (let y = 0; y < h; y++) {
     let last = -Infinity
     for (let x = 0; x < w; x++) {
       if (mask[y * w + x]) last = x
-      if (x - last <= r) tmp[y * w + x] = 1
+      if (x - last <= rx) tmp[y * w + x] = 1
     }
     last = Infinity
     for (let x = w - 1; x >= 0; x--) {
       if (mask[y * w + x]) last = x
-      if (last - x <= r) tmp[y * w + x] = 1
+      if (last - x <= rx) tmp[y * w + x] = 1
     }
   }
   const out = new Uint8Array(mask.length)
@@ -154,12 +154,12 @@ function dilate(mask: Uint8Array, w: number, h: number, r: number): Uint8Array {
     let last = -Infinity
     for (let y = 0; y < h; y++) {
       if (tmp[y * w + x]) last = y
-      if (y - last <= r) out[y * w + x] = 1
+      if (y - last <= ry) out[y * w + x] = 1
     }
     last = Infinity
     for (let y = h - 1; y >= 0; y--) {
       if (tmp[y * w + x]) last = y
-      if (last - y <= r) out[y * w + x] = 1
+      if (last - y <= ry) out[y * w + x] = 1
     }
   }
   return out
@@ -218,16 +218,19 @@ function components(mask: Uint8Array, w: number, h: number, keepPixels = true): 
  * 字のまとまりのうち、いちばん高いものの 4割以上の高さのもの（大きな数字）を、
  * 縦に重なり、横に近いものどうしで1行にまとめる。小さな字（mmHg などの印刷）は、ここでは読まない
  */
-export function digitLines(img: RGBAImage, box: Box): Box[] {
+export function digitLines(img: RGBAImage, box: Box): { lines: Box[]; dark: boolean | null } {
   const ink = findInk(img, box)
-  if (!ink) return []
-  const { w, h, x0, y0 } = ink
-  const r = Math.max(1, Math.ceil(strokeWidth(ink) * 0.6))
-  const blobs = components(dilate(ink.mask, w, h, r), w, h, false)
+  if (!ink) return { lines: [], dark: null }
+  const { w, h, x0, y0, dark } = ink
+  // 横は字の線の間・字と字の間をつなぐように太らせ、縦は少しだけ（上下の段がくっつかないように）
+  const sw = strokeWidth(ink)
+  const rx = Math.max(1, Math.ceil(sw * 0.8))
+  const ry = Math.max(1, Math.round(sw * 0.3))
+  const blobs = components(dilate(ink.mask, w, h, rx, ry), w, h, false)
     // 縁にくっついたまとまり（液晶の枠・四角の外の物）は字ではない
     .filter((b) => b.x0 > 0 && b.y0 > 0 && b.x1 < w && b.y1 < h)
   const maxH = Math.max(0, ...blobs.map((b) => b.y1 - b.y0))
-  if (maxH < 8) return []
+  if (maxH < 8) return { lines: [], dark }
   const big = blobs.filter((b) => b.y1 - b.y0 >= maxH * 0.4).sort((a, b) => a.x0 - b.x0)
   const lines: { x0: number; y0: number; x1: number; y1: number }[] = []
   for (const b of big) {
@@ -244,18 +247,20 @@ export function digitLines(img: RGBAImage, box: Box): Box[] {
       line.y1 = Math.max(line.y1, b.y1)
     } else lines.push({ x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1 })
   }
-  return lines
+  const out = lines
     .map((l) => {
       // 太らせた分を戻し、少し余白を付ける
-      const pad = (l.y1 - l.y0) * 0.15 - r
+      const pad = (l.y1 - l.y0) * 0.15
       return {
-        x0: Math.max(0, x0 + l.x0 - pad),
-        y0: Math.max(0, y0 + l.y0 - pad),
-        x1: Math.min(img.width, x0 + l.x1 + pad),
-        y1: Math.min(img.height, y0 + l.y1 + pad),
+        x0: Math.max(0, x0 + l.x0 + rx - pad),
+        y0: Math.max(0, y0 + l.y0 + ry - pad),
+        x1: Math.min(img.width, x0 + l.x1 - rx + pad),
+        y1: Math.min(img.height, y0 + l.y1 - ry + pad),
       }
     })
     .sort((a, b) => a.y0 - b.y0)
+  // 字が暗いか明るいかは、元の四角（縁が背景）で決めたものを使う（行の四角は縁まで字が来て決められない）
+  return { lines: out, dark }
 }
 
 /**
@@ -321,4 +326,212 @@ export function lcdPrepare(rgb: Float32Array, w: number, h: number, dark: boolea
 /** 字が背景より暗いか（四角の縁の明るさで決める）。決められない時は null */
 export function inkIsDark(img: RGBAImage, box: Box): boolean | null {
   return findInk(img, box)?.dark ?? null
+}
+
+/**
+ * 1行の四角の中の字の画素（大津の方法で明るさを2つに分け、字の側を 1 にする）。
+ * 行の四角はほとんどが字と液晶の背景なので、全体で1つの境目で分けられる
+ */
+function lineMask(img: RGBAImage, box: Box, dark: boolean): { mask: Uint8Array; w: number; h: number } | null {
+  const { x0, y0, w, h } = clampBox(img, box)
+  if (w < 6 || h < 10) return null
+  const raw = grayOf(img, x0, y0, w, h)
+  // 3×3 でならす（ざらつきを字と見なさない）
+  const gray = new Float32Array(w * h)
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      let s = 0
+      let n = 0
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const xx = x + dx
+          const yy = y + dy
+          if (xx >= 0 && xx < w && yy >= 0 && yy < h) {
+            s += raw[yy * w + xx]
+            n++
+          }
+        }
+      }
+      gray[y * w + x] = s / n
+    }
+  }
+  // 周りの平均（行の高さほどの範囲）より、はっきり暗い（明るい）画素を字とみなす（写り込み・明るさのむらに強い）
+  const sorted = Float32Array.from(gray).sort()
+  const lo = quantile(sorted, 0.03)
+  const hi = quantile(sorted, 0.97)
+  if (hi - lo < 24) return null
+  const k = (hi - lo) * 0.15
+  const R = Math.max(4, Math.round(h * 0.6))
+  const W = w + 1
+  const sum = new Float64Array(W * (h + 1))
+  for (let y = 0; y < h; y++) {
+    let row = 0
+    for (let x = 0; x < w; x++) {
+      row += gray[y * w + x]
+      sum[(y + 1) * W + x + 1] = sum[y * W + x + 1] + row
+    }
+  }
+  const mask = new Uint8Array(w * h)
+  for (let y = 0; y < h; y++) {
+    const ay = Math.max(0, y - R)
+    const by = Math.min(h, y + R + 1)
+    for (let x = 0; x < w; x++) {
+      const ax = Math.max(0, x - R)
+      const bx = Math.min(w, x + R + 1)
+      const mean = (sum[by * W + bx] - sum[ay * W + bx] - sum[by * W + ax] + sum[ay * W + ax]) / ((bx - ax) * (by - ay))
+      const d = gray[y * w + x] - mean
+      mask[y * w + x] = (dark ? d < -k : d > k) ? 1 : 0
+    }
+  }
+  // 四角の縁にかかる横長・縦長のまとまり（液晶の枠・影）と、小さな点は消す
+  for (const c of components(mask, w, h)) {
+    const cw = c.x1 - c.x0
+    const ch = c.y1 - c.y0
+    const edge = c.x0 === 0 || c.y0 === 0 || c.x1 === w || c.y1 === h
+    // 上下の縁にかかる低いまとまりは、枠・上下の段の字の切れ端
+    const verticalEdge = (c.y0 === 0 || c.y1 === h) && ch < h * 0.35
+    if (c.n < Math.max(4, h * h * 0.002) || verticalEdge || (edge && (cw > w * 0.6 || ch > h * 0.9) && c.n < cw * ch * 0.5)) {
+      for (const p of c.pixels) mask[p] = 0
+    }
+  }
+  return { mask, w, h }
+}
+
+/** 7セグメントの点灯の並び（上・右上・右下・下・左下・左上・真ん中）と数字 */
+const SEGMENT_DIGITS: Record<string, string> = {
+  '1111110': '0',
+  '0110000': '1',
+  '1101101': '2',
+  '1111001': '3',
+  '0110011': '4',
+  '1011011': '5',
+  '1011111': '6',
+  '0011111': '6',
+  '1110000': '7',
+  '1110010': '7',
+  '1111111': '8',
+  '1111011': '9',
+  '1110011': '9',
+}
+
+/**
+ * 液晶の 7セグメントの数字の1行を、線の点き方から読む（文字を読むモデルが読めない、大きな斜めの数字のため）。
+ * 斜体を真っすぐに直し、何も無い縦の列で1字ずつに分け、字ごとに7本の線の位置に字の画素があるかを見る。
+ * どれか1字でも 7セグメントの数字の形に合わなければ、読まない（null）
+ */
+export function readSevenSegment(img: RGBAImage, box: Box, dark: boolean): string | null {
+  const m = lineMask(img, box, dark)
+  if (!m) return null
+  const { mask, w, h } = m
+  // 字のある縦の範囲（字の画素が多い行）
+  const rows = new Array<number>(h).fill(0)
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) rows[y] += mask[y * w + x]
+  const rowMax = Math.max(...rows)
+  if (rowMax === 0) return null
+  let top = 0
+  while (top < h && rows[top] < rowMax * 0.08) top++
+  let bottom = h - 1
+  while (bottom > top && rows[bottom] < rowMax * 0.08) bottom--
+  const H = bottom - top + 1
+  if (H < 10) return null
+  // 斜体の傾き（右上がり）を、空の列がいちばん多くなる傾きで見つけて直す
+  let bestShear = 0
+  let bestEmpty = -1
+  let bestCols: number[] = []
+  for (const shear of [0, 0.05, 0.1, 0.15, 0.2, 0.25, -0.05]) {
+    const cols = new Array<number>(w + Math.ceil(H * 0.3) + 2).fill(0)
+    for (let y = top; y <= bottom; y++) {
+      const shift = Math.round((bottom - y) * shear)
+      for (let x = 0; x < w; x++) if (mask[y * w + x]) cols[x - shift + Math.ceil(H * 0.06) + 1]++
+    }
+    let first = cols.findIndex((c) => c > 0)
+    let last = cols.length - 1
+    while (last > 0 && cols[last] === 0) last--
+    let empty = 0
+    for (let x = first; x <= last; x++) if (cols[x] === 0) empty++
+    if (first < 0) first = 0
+    if (empty > bestEmpty) {
+      bestEmpty = empty
+      bestShear = shear
+      bestCols = cols
+    }
+  }
+  const offset = Math.ceil(H * 0.06) + 1
+  const at = (x: number, y: number) => {
+    // 傾きを直した座標 (x, y) の画素
+    const sx = x + Math.round((bottom - y) * bestShear) - offset
+    return sx >= 0 && sx < w && y >= 0 && y < h ? mask[y * w + sx] : 0
+  }
+  // 字ごとの横の範囲（字の画素のある列が続く所）
+  if ((globalThis as { __seg?: boolean }).__seg) console.log('shear', bestShear, 'H', H, 'w', w)
+  const cells: [number, number][] = []
+  for (let x = 0; x < bestCols.length; ) {
+    if (bestCols[x] === 0) {
+      x++
+      continue
+    }
+    const s = x
+    while (x < bestCols.length && bestCols[x] > 0) x++
+    cells.push([s, x])
+  }
+  let text = ''
+  for (const [s, e] of cells) {
+    const cw = e - s
+    // 字の縦の範囲（この列の中）
+    let ct = bottom
+    let cb = top
+    let n = 0
+    for (let y = top; y <= bottom; y++) {
+      for (let x = s; x < e; x++) {
+        if (at(x, y)) {
+          n++
+          if (y < ct) ct = y
+          if (y > cb) cb = y
+        }
+      }
+    }
+    const ch = cb - ct + 1
+    if ((globalThis as { __seg?: boolean }).__seg) console.log('raw', s, e, ct, cb, n)
+    if (n === 0) continue
+    // 小さな点: 下の方なら小数点、それ以外（汚れ・記号の切れ端）は読まない
+    if (ch < H * 0.3 && cw < H * 0.3) {
+      if (ct > top + H * 0.7 && text !== '' && !text.includes('.')) text += '.'
+      else if (n > H * 0.5) return null
+      continue
+    }
+    if (ch < H * 0.75) return null // 字の高さに足りない（記号・小さな字）
+    if (cw < H * 0.3) {
+      text += '1'
+      continue
+    }
+    if (cw > H * 0.9) return null // 2字がくっついている
+    const frac = (fx0: number, fy0: number, fx1: number, fy1: number) => {
+      let on = 0
+      let all = 0
+      for (let y = Math.round(top + fy0 * H); y < Math.round(top + fy1 * H); y++) {
+        for (let x = Math.round(s + fx0 * cw); x < Math.round(s + fx1 * cw); x++) {
+          all++
+          on += at(x, y)
+        }
+      }
+      return all === 0 ? 0 : on / all
+    }
+    const segs = [
+      frac(0.3, 0, 0.7, 0.18), // 上
+      frac(0.7, 0.15, 1, 0.45), // 右上
+      frac(0.7, 0.55, 1, 0.85), // 右下
+      frac(0.3, 0.82, 0.7, 1), // 下
+      frac(0, 0.55, 0.3, 0.85), // 左下
+      frac(0, 0.15, 0.3, 0.45), // 左上
+      frac(0.3, 0.41, 0.7, 0.59), // 真ん中
+    ]
+    // はっきり点いている（0.25 以上）か、はっきり消えている（0.12 未満）かのどちらかでなければ読まない
+    if ((globalThis as { __seg?: boolean }).__seg) console.log('cell', s, e, cw, H, segs.map((v) => v.toFixed(2)).join(' '))
+    if (segs.some((v) => v >= 0.12 && v < 0.25)) return null
+    const digit = SEGMENT_DIGITS[segs.map((v) => (v >= 0.25 ? '1' : '0')).join('')]
+    if (digit === undefined) return null
+    text += digit
+  }
+  text = text.replace(/\.$/, '')
+  return /^\d+(\.\d+)?$/.test(text) ? text : null
 }
