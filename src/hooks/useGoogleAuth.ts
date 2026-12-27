@@ -154,12 +154,12 @@ export function useGoogleAuth() {
 
   // トークンの取り直しを待っている間は、次に画面をタップした時に取り直す。
   // ポップアップはユーザーの操作の直後にしか開けないので、click（タッチでも操作として扱われる）の中で、await を挟まずに呼ぶ。
-  // 許可済みなら Google の画面は開いてすぐ閉じる
+  // 許可済みなら Google の画面は開いてすぐ閉じる。
+  // 「取り直し待ち」はここでは解除しない（解除すると、トークンが届く前に同期が始まって失敗する）。connect の成功・失敗の時に解除する
   useEffect(() => {
     if (!needsReauth) return
     const onClick = () => {
       document.removeEventListener('click', onClick, true)
-      setNeedsReauth(false)
       void connect()
     }
     document.addEventListener('click', onClick, true)
