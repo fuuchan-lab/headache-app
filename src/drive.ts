@@ -20,11 +20,25 @@ export const driveConfig = {
   scope: 'https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/userinfo.profile',
 }
 
+const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file'
+
 const TOKEN_KEY = 'headache-drive-token'
 const SESSION_KEY = 'headache-drive-session'
 
 let accessToken: string | null = null
 let folderIdCache: string | null = null
+/**
+ * 前回ログインしたアカウント（Google のアカウント ID）。Google に伝えると、アカウントを選ぶ画面を飛ばせる
+ * （Google にそのアカウントでログイン済みなら、ポップアップは開いてすぐ閉じる）。
+ * メールアドレスの権限は取っていないので、userinfo の id（ID トークンの sub と同じ値）を使う
+ */
+let loginHint: string | null = null
+/** ドライブへのアクセスのチェックを外された後は、次のログインで確認画面を必ず出す（チェックを入れ直せるように） */
+let forceConsent = false
+
+export function setLoginHint(hint: string | null) {
+  loginHint = hint
+}
 
 export function isDriveConfigured(): boolean {
   return driveConfig.clientId.trim() !== '' && driveConfig.clientId.trim() !== 'YOUR_GOOGLE_CLIENT_ID'
@@ -99,10 +113,17 @@ const LOGIN_TIMEOUT_MS = 3 * 60_000
 
 /**
  * アクセストークンを取得する。
- * 初回（トークンなし）は consent、以降は無言の再取得 ('')。アカウント切替は select_account。
+ * 確認画面は、まだ許可していない時だけ Google が出す（prompt ''）。毎回 consent にすると、許可済みでも
+ * ログインのたびにアカウント選択と確認画面を通ることになるため。アカウント切替は select_account。
+ * ブラウザは、ユーザーの操作から離れたポップアップを止める (popup_failed_to_open)。そのため Google のスクリプトが
+ * 読み込み済みなら、await を挟まずにその場で requestAccessToken を呼ぶ（呼び出し元も、操作の直後に呼ぶこと）。
  */
-export async function getAccessToken(interactive = true, promptOverride: string | null = null): Promise<string> {
-  await waitForGis()
+export function getAccessToken(interactive = true, promptOverride: string | null = null): Promise<string> {
+  if (typeof google !== 'undefined' && google.accounts?.oauth2) return requestToken(interactive, promptOverride)
+  return waitForGis().then(() => requestToken(interactive, promptOverride))
+}
+
+function requestToken(interactive: boolean, promptOverride: string | null): Promise<string> {
   // ポップアップが閉じた通知は、ログインが成功していても、スマホなどでトークンより先に届くことがある。
   // すぐ失敗にせず、猶予の間にトークンが届けば成功にする（詳しくは tokenWaiter.ts）
   const waiter = createTokenWaiter<string>({ graceMs: LOGIN_GRACE_MS, timeoutMs: LOGIN_TIMEOUT_MS })
@@ -114,14 +135,24 @@ export async function getAccessToken(interactive = true, promptOverride: string 
         waiter.fail(res.error)
         return
       }
+      // ログインの確認画面では、項目ごとにチェックを外して許可できる。ドライブへのアクセスが外されていたら失敗にする
+      if (!google.accounts.oauth2.hasGrantedAllScopes(res, DRIVE_SCOPE)) {
+        forceConsent = true
+        waiter.fail('drive_scope_not_granted')
+        return
+      }
       accessToken = res.access_token
+      forceConsent = false
       storeToken(res.access_token, res.expires_in)
       waiter.resolve(res.access_token)
     },
     // ログイン画面を閉じた・開けなかった場合など。これがないと処理が終わらず「接続中」のままになる
     error_callback: (err) => waiter.fail(err.type),
   })
-  client.requestAccessToken({ prompt: promptOverride ?? (interactive && !accessToken ? 'consent' : '') })
+  const prompt = promptOverride ?? (interactive && forceConsent ? 'consent' : '')
+  // アカウントを選び直す時は、前回のアカウントを伝えない
+  const hint = prompt === 'select_account' ? undefined : (loginHint ?? undefined)
+  client.requestAccessToken(hint ? { prompt, login_hint: hint } : { prompt })
   return waiter.promise
 }
 
@@ -182,6 +213,8 @@ export async function ensureFolder(): Promise<string> {
 }
 
 export interface UserInfo {
+  /** Google のアカウント ID（次回のログインで、アカウントを選ぶ画面を飛ばすために使う） */
+  id: string | null
   email: string | null
   name: string | null
   picture: string | null
@@ -190,11 +223,11 @@ export interface UserInfo {
 export async function fetchUserInfo(): Promise<UserInfo> {
   try {
     const res = await driveFetch('https://www.googleapis.com/oauth2/v2/userinfo')
-    const data = (await res.json()) as { email?: string; name?: string; picture?: string }
+    const data = (await res.json()) as { id?: string; email?: string; name?: string; picture?: string }
     void checkAdsAllowlist(driveFetch, data.email) // 広告を出さない人なら、広告を消す
-    return { email: data.email ?? null, name: data.name ?? null, picture: data.picture ?? null }
+    return { id: data.id ?? null, email: data.email ?? null, name: data.name ?? null, picture: data.picture ?? null }
   } catch {
-    return { email: null, name: null, picture: null }
+    return { id: null, email: null, name: null, picture: null }
   }
 }
 

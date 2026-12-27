@@ -51,7 +51,7 @@ export default function App() {
     remove: removeMedicine,
     move: moveMedicine,
   } = useMedicines()
-  const sync = useSync(auth.account !== null, unsyncedCount, medicinesDirty, reload, refreshMedicines)
+  const sync = useSync(auth.account !== null && !auth.needsReauth, unsyncedCount, medicinesDirty, reload, refreshMedicines)
 
   const pressure = usePressure((forecast, pos) => {
     void logPressure({ pressure: forecast.current, lat: pos.lat, lon: pos.lon })
