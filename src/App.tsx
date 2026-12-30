@@ -177,6 +177,7 @@ export default function App() {
 
       {tab === 'dashboard' && <Dashboard records={records} medicines={medicines} forecast={pressure.forecast} fetchedAt={pressure.fetchedAt} />}
       </Suspense>
+      <div data-appver />
     </main>
     <BottomDock tab={tab} onTab={changeTab} />
     </>

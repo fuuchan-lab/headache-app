@@ -2,6 +2,15 @@ import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
 
+// 版番号はビルドした日時（日本時間）。版番号・クレジットの表示と、新しい版への切り替えは public/appver.js
+const appVersion = new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 16).replace(/-/g, '.').replace('T', '.').replace(':', '')
+const appver = {
+  name: 'appver',
+  transformIndexHtml: () => [
+    { tag: 'script', attrs: { src: './appver.js', 'data-version': appVersion, defer: true }, injectTo: 'head' as const },
+  ],
+}
+
 // https://vite.dev/config/
 export default defineConfig({
   base: './',
@@ -10,6 +19,7 @@ export default defineConfig({
   // 端末の中の OCR を動かす Worker（src/scan/ocrWorker.ts）。中で import() を使うので、ES モジュールで出力する
   worker: { format: 'es' },
   plugins: [
+    appver,
     react(),
     VitePWA({
       registerType: 'autoUpdate',
