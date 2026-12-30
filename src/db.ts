@@ -60,6 +60,44 @@ export async function putRecord(record: AppRecord) {
   await db.put('records', record)
 }
 
+/**
+ * いま端末にある記録を見ながら、まとめて書き換える。1つのトランザクションで読んで書くので速く、
+ * 通信を待っている間に利用者が編集した内容を、古い内容で上書きすることもない。
+ * decide は、保存する記録を返す（null なら何もしない）。保存した記録を返す
+ */
+export async function updateRecords<T extends { id: string }>(
+  items: readonly T[],
+  decide: (current: AppRecord | undefined, item: T) => AppRecord | null,
+): Promise<AppRecord[]> {
+  const db = await getDB()
+  const tx = db.transaction('records', 'readwrite')
+  const saved: AppRecord[] = []
+  for (const item of items) {
+    const next = decide(await tx.store.get(item.id), item)
+    if (!next) continue
+    void tx.store.put(next)
+    saved.push(next)
+  }
+  await tx.done
+  return saved
+}
+
+/**
+ * 気圧の自動記録を残す。直前の自動記録の時刻を見て、残すかどうかを shouldLog で決める。
+ * 確かめるのと書くのを1つのトランザクションで行い、同時に呼ばれても二重に残さない。残したら true
+ */
+export async function putPressureIf(record: AppRecord, shouldLog: (lastTs: number | null) => boolean): Promise<boolean> {
+  const db = await getDB()
+  const tx = db.transaction('records', 'readwrite')
+  // 新しい順にたどり、最初に見つかった自動記録で止める（全件は読まない）
+  let cursor = await tx.store.index('by-ts').openCursor(null, 'prev')
+  while (cursor && (cursor.value.deleted || cursor.value.type !== 'pressure')) cursor = await cursor.continue()
+  const log = shouldLog(cursor?.value.ts ?? null)
+  if (log) void tx.store.put(record)
+  await tx.done
+  return log
+}
+
 /** 削除は印を付けるだけにして、同期で他の端末にも伝える。写真はこの端末から消す */
 export async function softDeleteRecord(record: AppRecord) {
   const db = await getDB()
@@ -71,13 +109,7 @@ export async function softDeleteRecord(record: AppRecord) {
 
 /** 同期の間に編集されていなければ、同期済みにする */
 export async function markRecordsSynced(items: { id: string; updatedAt: number }[]) {
-  const db = await getDB()
-  const tx = db.transaction('records', 'readwrite')
-  for (const { id, updatedAt } of items) {
-    const cur = await tx.store.get(id)
-    if (cur && cur.updatedAt === updatedAt) await tx.store.put({ ...cur, synced: true })
-  }
-  await tx.done
+  await updateRecords(items, (cur, { updatedAt }) => (cur?.updatedAt === updatedAt ? { ...cur, synced: true } : null))
 }
 
 export async function putPhoto(photo: PhotoRecord) {
@@ -90,9 +122,10 @@ export async function getPhoto(id: string): Promise<PhotoRecord | undefined> {
   return db.get('photos', id)
 }
 
-export async function getUnsyncedPhotos(): Promise<PhotoRecord[]> {
+/** 端末にある写真の ID。写真の中身は読まないので、枚数が多くても軽い */
+export async function getPhotoIds(): Promise<string[]> {
   const db = await getDB()
-  return (await db.getAll('photos')).filter((p) => !p.synced)
+  return db.getAllKeys('photos')
 }
 
 export async function markPhotoSynced(id: string) {

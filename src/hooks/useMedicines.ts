@@ -19,6 +19,8 @@ export function useMedicines() {
   /** ドライブにまだ反映していない変更があるか */
   const [dirty, setDirty] = useState(isMedicinesDirty)
   const medicines = useMemo(() => visibleMedicines(all), [all])
+  /** ドライブにまだ反映していない変更の内容を表す文字列。無ければ null（同期のきっかけに使う） */
+  const unsyncedKey = useMemo(() => (dirty ? JSON.stringify(all) : null), [all, dirty])
 
   /** この端末での変更を保存する。ドライブへの反映が必要な印も付ける */
   const persist = useCallback((next: Medicine[]) => {
@@ -65,5 +67,5 @@ export function useMedicines() {
     [all, persist],
   )
 
-  return { medicines, dirty, refresh, add, update, remove, move }
+  return { medicines, unsyncedKey, refresh, add, update, remove, move }
 }

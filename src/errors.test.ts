@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { describeError, isNetworkError, needsUserGesture } from './errors.ts'
+import { describeError, isAuthExpired, isNetworkError, needsUserGesture } from './errors.ts'
 
 test('通信できない時の失敗（fetch の TypeError・Google のスクリプトを読めない）は通信エラー', () => {
   assert.equal(isNetworkError(new TypeError('Failed to fetch')), true)
@@ -34,4 +34,11 @@ test('拒否・権限不足・サーバーのエラーは、操作を待って�
   assert.equal(needsUserGesture(new Error('drive-request-failed-403')), false)
   assert.equal(needsUserGesture(new TypeError('Failed to fetch')), false)
   assert.equal(needsUserGesture('popup_closed'), false)
+})
+
+test('isAuthExpired: 同期の途中でログインの期限が切れた失敗だけを見分ける', () => {
+  assert.equal(isAuthExpired(new Error('drive-request-failed-401')), true)
+  assert.equal(isAuthExpired(new Error('popup_failed_to_open')), true)
+  assert.equal(isAuthExpired(new Error('drive-request-failed-500')), false)
+  assert.equal(isAuthExpired(new TypeError('Failed to fetch')), false)
 })

@@ -17,11 +17,56 @@ const AUTO_PAD = 0.04
 
 const span = (w: TimeWindow) => w.to - w.from
 
+/** 最小と最大。Math.min(...) と違い、件数がとても多くても例外にならない（空の配列は渡さないこと） */
+export function extent(values: number[]): [number, number] {
+  let min = values[0]
+  let max = values[0]
+  for (const v of values) {
+    if (v < min) min = v
+    if (v > max) max = v
+  }
+  return [min, max]
+}
+
+/**
+ * 折れ線の点を間引く。画面の幅より点がずっと多いと、見た目は同じなのに描くのだけ重くなるため。
+ * bucketMs の時間ごとに、最初・最小・最大・最後の点だけを残すので、線の山と谷は変わらない。
+ * valueOf が null を返す点（頭痛の点など）は、必ず残す。points は時刻の順に並べておくこと
+ */
+export function thinPoints<T extends { t: number }>(points: T[], bucketMs: number, valueOf: (p: T) => number | null): T[] {
+  const out: T[] = []
+  let bucket: { p: T; v: number }[] = []
+  let key = NaN
+  const flush = () => {
+    if (bucket.length > 4) {
+      let lo = 0
+      let hi = 0
+      bucket.forEach(({ v }, i) => {
+        if (v < bucket[lo].v) lo = i
+        if (v > bucket[hi].v) hi = i
+      })
+      const keep = new Set([0, lo, hi, bucket.length - 1])
+      bucket = bucket.filter((_, i) => keep.has(i))
+    }
+    for (const { p } of bucket) out.push(p)
+    bucket = []
+  }
+  for (const p of points) {
+    const v = valueOf(p)
+    const k = Math.floor(p.t / bucketMs)
+    if (v === null || k !== key) flush()
+    if (v === null) out.push(p)
+    else bucket.push({ p, v })
+    key = k
+  }
+  flush()
+  return out
+}
+
 /** 記録の時刻すべてが収まる範囲。記録の量が増えれば自然に広がる */
 export function autoWindow(times: number[]): TimeWindow {
   if (times.length === 0) return { from: 0, to: DAY }
-  const min = Math.min(...times)
-  const max = Math.max(...times)
+  const [min, max] = extent(times)
   if (max - min < MIN_AUTO_SPAN) {
     const mid = (min + max) / 2
     return { from: mid - MIN_AUTO_SPAN / 2, to: mid + MIN_AUTO_SPAN / 2 }

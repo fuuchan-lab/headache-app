@@ -20,5 +20,5 @@ export function RecordPhoto({ id, className }: { id: string; className: string }
       if (objectUrl) URL.revokeObjectURL(objectUrl)
     }
   }, [id])
-  return url ? <img className={className} src={url} alt={t('meds.photoAlt')} /> : null
+  return url ? <img className={className} src={url} decoding="async" alt={t('meds.photoAlt')} /> : null
 }

@@ -5,6 +5,7 @@
  * 計算そのものは paddle.ts。LeadLog の paddleOcr.ts と同じもの
  */
 import type { PaddleEngine, OrtSession } from './paddle.ts'
+import { DOWNLOAD_FAILED } from './paddleFiles.ts'
 
 /** 読み込むファイル（public/ocr/）。大きさは、進み具合を出すための目安（バイト） */
 const FILES = {
@@ -14,17 +15,14 @@ const FILES = {
 }
 const TOTAL = Object.values(FILES).reduce((n, f) => n + f.size, 0)
 
-const urlOf = (path: string) => new URL(path, document.baseURI).href
-
 let enginePromise: Promise<PaddleEngine> | null = null
-let ready = false
-
-export const isPaddleReady = () => ready
 
 /** ファイルを読み込む。読み込んだ量を onBytes に伝える */
-async function download(path: string, onBytes: (n: number) => void): Promise<ArrayBuffer> {
-  const res = await fetch(urlOf(path))
-  if (!res.ok) throw new Error(`ocr-download-failed: ${path} ${res.status}`)
+async function download(base: string, path: string, onBytes: (n: number) => void): Promise<ArrayBuffer> {
+  const res = await fetch(new URL(path, base).href).catch((e: unknown) => {
+    throw new Error(`${DOWNLOAD_FAILED}: ${path} ${String(e)}`)
+  })
+  if (!res.ok) throw new Error(`${DOWNLOAD_FAILED}: ${path} ${res.status}`)
   if (!res.body) {
     const buf = await res.arrayBuffer()
     onBytes(buf.byteLength)
@@ -49,11 +47,8 @@ async function download(path: string, onBytes: (n: number) => void): Promise<Arr
   return out.buffer
 }
 
-/** 実行用の部品（ONNX Runtime の wasm）。速い版と、古い端末用の版（SIMD を使わない） */
-const RUNTIME_WASM = {
-  fast: new URL('../../node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm', import.meta.url).href,
-  legacy: new URL('../../node_modules/onnxruntime-web-legacy/dist/ort-wasm.wasm', import.meta.url).href,
-}
+/** 古い端末用（SIMD を使わない）の、実行用の部品（ONNX Runtime の wasm）。速い版の wasm は、ONNX Runtime が自分で読み込む */
+const LEGACY_WASM = new URL('../../node_modules/onnxruntime-web-legacy/dist/ort-wasm.wasm', import.meta.url).href
 
 let fast: boolean | null = null
 
@@ -93,13 +88,13 @@ async function loadRuntime() {
   wasm.simd = false
   wasm.proxy = false
   wasm.wasmPaths = {
-    'ort-wasm.wasm': RUNTIME_WASM.legacy,
+    'ort-wasm.wasm': LEGACY_WASM,
   }
   return ort
 }
 
-/** モデルを読み込んで、読み取りの準備をする（2回目からはすぐ返る）。onProgress は 0〜1 */
-export function loadPaddle(onProgress?: (p: number) => void): Promise<PaddleEngine> {
+/** モデルを読み込んで、読み取りの準備をする（2回目からはすぐ返る）。base はアプリの置き場所の URL、onProgress は 0〜1 */
+export function loadPaddle(base: string, onProgress?: (p: number) => void): Promise<PaddleEngine> {
   enginePromise ??= (async () => {
     let loaded = 0
     const onBytes = (n: number) => {
@@ -109,15 +104,14 @@ export function loadPaddle(onProgress?: (p: number) => void): Promise<PaddleEngi
     // 大きい部品なので、使う時だけ読み込む
     const [ort, det, rec, dict] = await Promise.all([
       loadRuntime(),
-      download(FILES.det.path, onBytes),
-      download(FILES.rec.path, onBytes),
-      download(FILES.dict.path, onBytes),
+      download(base, FILES.det.path, onBytes),
+      download(base, FILES.rec.path, onBytes),
+      download(base, FILES.dict.path, onBytes),
     ])
     const options = { executionProviders: ['wasm'], graphOptimizationLevel: 'all' } as const
     const detSession = await ort.InferenceSession.create(new Uint8Array(det), options)
     const recSession = await ort.InferenceSession.create(new Uint8Array(rec), options)
     const chars = new TextDecoder().decode(dict).replace(/\r?\n$/, '').split(/\r?\n/)
-    ready = true
     onProgress?.(1)
     const engine: PaddleEngine = {
       det: detSession as unknown as OrtSession,
@@ -133,36 +127,4 @@ export function loadPaddle(onProgress?: (p: number) => void): Promise<PaddleEngi
     throw e
   })
   return enginePromise
-}
-
-/** ダウンロードした部品を入れておく場所（vite.config.ts の runtimeCaching と同じ名前。読み取りの時は、ここから読む） */
-const CACHE_NAME = 'paddle-ocr'
-let prefetching: Promise<void> | null = null
-
-/**
- * 読み取りに使う部品（モデル・辞書・実行用の wasm。合わせて約 30MB）を、先にダウンロードして端末に保存しておく。
- * 電波のあるうちに済ませておけば、オフラインでも最初の1枚からすぐ読める。
- * 保存済みのものは取りに行かない。計算の準備（メモリに広げる）はしないので、画面は重くならない。失敗しても何もしない
- */
-export function prefetchPaddle(): Promise<void> {
-  prefetching ??= (async () => {
-    if (ready || typeof caches === 'undefined') return
-    const urls = [...Object.values(FILES).map((f) => urlOf(f.path)), canRunFast() ? RUNTIME_WASM.fast : RUNTIME_WASM.legacy]
-    const cache = await caches.open(CACHE_NAME)
-    // 大きいので1つずつ（ほかの通信の邪魔をしないように）
-    for (const url of urls) {
-      if (!navigator.onLine) return
-      if (await caches.match(url)) continue
-      const res = await fetch(url)
-      if (!res.ok) throw new Error(`ocr-prefetch-failed: ${url} ${res.status}`)
-      // Service Worker が動いていれば、読み込んだ時に保存される（CacheFirst）。動いていない時（初めて開いた時など）は、ここで保存する
-      if (navigator.serviceWorker?.controller) await res.arrayBuffer()
-      else await cache.put(url, res)
-    }
-  })()
-    .catch((e: unknown) => console.warn('[ocr-prefetch]', e))
-    .finally(() => {
-      prefetching = null
-    })
-  return prefetching
 }

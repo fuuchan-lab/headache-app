@@ -41,13 +41,14 @@ export function VitalsPhotoReader({ onRead }: Props) {
     if (!file) return
     setShowText(false)
     try {
-      const photo = await shrinkImage(file)
       const key = loadAiKey()
+      // 大きい写真は縮めるのにも時間がかかるので、先に「読み取り中」にする
+      setState({ status: 'busy', via: key ? 'ai' : 'local', progress: null })
+      const photo = await shrinkImage(file)
       let reading: VitalsReading | null = null
       let via: 'ai' | 'local' = 'local'
       let aiProblem: 'auth' | 'failed' | null = null
       if (key) {
-        setState({ status: 'busy', via: 'ai', progress: null })
         try {
           const { readVitalsWithAi } = await import('../scan/ai.ts')
           reading = await readVitalsWithAi(photo, key)

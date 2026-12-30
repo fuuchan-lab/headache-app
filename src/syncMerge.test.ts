@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { mergeImported, mergeRecord, monthOf, parseMonthFile, serializeMonth, toRemote } from './syncMerge.ts'
+import { mergeImported, mergeRecord, missingFromFile, monthOf, parseMonthFile, serializeMonth, toRemote } from './syncMerge.ts'
 import type { AppRecord, HeadacheRecord } from './types.ts'
 
 const base: HeadacheRecord = {
@@ -82,4 +82,15 @@ test('読み込み: この端末に無い記録・読み込む方が新しい記
   assert.equal(mergeImported(local(10), remote), null)
   assert.equal(mergeImported(local(20), remote), null)
   assert.equal(mergeImported(undefined, { ...remote, deleted: true }), null)
+})
+
+test('missingFromFile: 送ったはずなのにファイルから消えている記録だけを返す', () => {
+  const other = { ...base, id: 'other-month', createdAt: Date.UTC(2026, 7, 1) }
+  const vitals = { ...base, id: 'v2-file', type: 'temperature', value: 36.5 } as unknown as AppRecord
+  const records = [base, { ...base, id: 'lost' }, { ...base, id: 'pending', synced: false }, other, vitals]
+  const files = new Map([['records-2026-09.json', new Set(['a'])]])
+  assert.deepEqual(
+    missingFromFile(records, files).map((r) => r.id),
+    ['lost'],
+  )
 })

@@ -28,17 +28,27 @@ function crc32(data: Uint8Array): number {
 
 async function deflate(data: Uint8Array): Promise<Uint8Array | null> {
   if (typeof CompressionStream === 'undefined') return null
-  const stream = new Blob([data.slice()]).stream().pipeThrough(new CompressionStream('deflate-raw'))
+  let compressor
+  try {
+    compressor = new CompressionStream('deflate-raw')
+  } catch {
+    return null // CompressionStream はあっても、deflate-raw に対応していない（Chrome 102 以前）
+  }
+  const stream = new Blob([data as BlobPart]).stream().pipeThrough(compressor)
   return new Uint8Array(await new Response(stream).arrayBuffer())
 }
 
 async function inflate(data: Uint8Array): Promise<Uint8Array> {
   // 古い Safari（iOS 16.3 以前。iPhone 7 など）には DecompressionStream が無いので、JS の展開（fflate）を使う
-  if (typeof DecompressionStream === 'undefined') {
+  // DecompressionStream があっても、deflate-raw に対応していないこともある（Chrome 102 以前）
+  let decompressor
+  try {
+    decompressor = new DecompressionStream('deflate-raw')
+  } catch {
     const { inflateSync } = await import('fflate')
     return inflateSync(data)
   }
-  const stream = new Blob([data.slice()]).stream().pipeThrough(new DecompressionStream('deflate-raw'))
+  const stream = new Blob([data as BlobPart]).stream().pipeThrough(decompressor)
   return new Uint8Array(await new Response(stream).arrayBuffer())
 }
 
@@ -60,7 +70,8 @@ export async function createZip(entries: ZipEntry[]): Promise<Blob> {
   for (const entry of entries) {
     const nameBytes = encoder.encode(entry.name)
     const crc = crc32(entry.data)
-    const compressed = await deflate(entry.data)
+    // 写真（JPEG）はすでに圧縮されていて縮まないので、そのまま入れる
+    const compressed = entry.name.endsWith('.jpg') ? null : await deflate(entry.data)
     const method = compressed ? 8 : 0
     const body = compressed ?? entry.data
 
@@ -76,7 +87,7 @@ export async function createZip(entries: ZipEntry[]): Promise<Blob> {
     local.setUint32(22, entry.data.length, true)
     local.setUint16(26, nameBytes.length, true)
     local.setUint16(28, 0, true)
-    parts.push(local.buffer, nameBytes.slice(), body.slice())
+    parts.push(local.buffer, nameBytes, body as BlobPart)
 
     const centralHeader = new DataView(new ArrayBuffer(46))
     centralHeader.setUint32(0, 0x02014b50, true)

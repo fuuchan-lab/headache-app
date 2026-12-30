@@ -1,6 +1,7 @@
 import type { TFn } from './i18n/context.ts'
 import { OUTLOOK_HOURS } from './forecast.ts'
 import { interpolatePressure, type HourlyPoint } from './pressureAt.ts'
+import { raceTimeout } from './timeout.ts'
 
 interface PressurePoint {
   /** epoch ms */
@@ -40,12 +41,16 @@ interface OpenMeteoResponse {
   }
   hourly: {
     time: number[]
-    surface_pressure: number[]
+    /** 予報の終わりの方など、値がまだ無い時刻は null になる */
+    surface_pressure: (number | null)[]
     weather_code: number[]
     is_day: number[]
   }
   minutely_15?: { time: number[]; surface_pressure: (number | null)[] }
 }
+
+/** 電波が弱い時に、応答を待ち続けない時間 */
+const FETCH_TIMEOUT_MS = 20_000
 
 /** Open-Meteo (APIキー不要) から現在地の気圧・天気と予報を取得する */
 export async function fetchPressure(lat: number, lon: number): Promise<PressureForecast> {
@@ -62,15 +67,18 @@ export async function fetchPressure(lat: number, lon: number): Promise<PressureF
     forecast_minutely_15: '48',
     timeformat: 'unixtime',
   })
-  const res = await fetch(`https://api.open-meteo.com/v1/forecast?${params}`)
-  if (!res.ok) throw new Error(`pressure-fetch-failed-${res.status}`)
-  const data = (await res.json()) as OpenMeteoResponse
-  const series = data.hourly.time.map((t, i) => ({
-    t: t * 1000,
-    hpa: data.hourly.surface_pressure[i],
-    code: data.hourly.weather_code[i],
-    isDay: data.hourly.is_day[i] === 1,
-  }))
+  const load = async () => {
+    const res = await fetch(`${FORECAST_API}?${params}`)
+    if (!res.ok) throw new Error(`pressure-fetch-failed-${res.status}`)
+    return (await res.json()) as OpenMeteoResponse
+  }
+  const data = await raceTimeout(load(), FETCH_TIMEOUT_MS, () => new Error('pressure-fetch-timeout'))
+  if (typeof data.current?.surface_pressure !== 'number') throw new Error('pressure-fetch-empty')
+  const series = data.hourly.time.flatMap((t, i): PressurePoint[] => {
+    const hpa = data.hourly.surface_pressure[i]
+    if (typeof hpa !== 'number') return []
+    return [{ t: t * 1000, hpa, code: data.hourly.weather_code[i], isDay: data.hourly.is_day[i] === 1 }]
+  })
   const fine = (data.minutely_15?.time ?? []).flatMap((t, i): FinePoint[] => {
     const hpa = data.minutely_15?.surface_pressure[i]
     return typeof hpa === 'number' ? [{ t: t * 1000, hpa }] : []

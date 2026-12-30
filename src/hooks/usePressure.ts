@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { describeError } from '../errors.ts'
 import { loadCachedForecast, saveCachedForecast } from '../forecastCache.ts'
 import { getPosition, type Position } from '../geo.ts'
+import { SUBSTITUTE_MS } from '../pressureAt.ts'
 import { fetchPressure, type PressureForecast } from '../weather.ts'
 
 /** 失敗した段階（位置情報の取得 / 気圧データの取得）と、原因の切り分け用の詳細 */
@@ -64,9 +65,14 @@ export function usePressure(onFetched: (forecast: PressureForecast, pos: Positio
     onFetchedRef.current = onFetched
   })
 
+  /** 何回目の更新か。画面に戻った時などに重なったら、新しい方の結果だけを使う */
+  const latestRef = useRef(0)
+
   const refresh = useCallback(async () => {
+    const turn = ++latestRef.current
     setState((s) => ({ ...s, status: s.forecast ? 'ready' : 'loading', error: null }))
     const fail = (kind: PressureError['kind'], e: unknown, freshPosition?: Position) => {
+      if (turn !== latestRef.current) return
       console.error(`[pressure:${kind}]`, e)
       setState((s) => ({
         ...s,
@@ -74,6 +80,8 @@ export function usePressure(onFetched: (forecast: PressureForecast, pos: Positio
         // 前回の取得分を表示している時も、記録には今の場所を残す
         position: (!s.forecast || s.fromCache) && freshPosition ? freshPosition : s.position,
         status: s.forecast ? 'ready' : 'error',
+        // 古くなった気圧は、いまの気圧として扱わない
+        fromCache: s.fromCache || (s.fetchedAt !== null && Date.now() - s.fetchedAt >= SUBSTITUTE_MS),
         error: { kind, detail: describeError(e), code: geolocationCode(e) },
       }))
     }
@@ -85,6 +93,7 @@ export function usePressure(onFetched: (forecast: PressureForecast, pos: Positio
       fail('location', e)
       return
     }
+    if (turn !== latestRef.current) return
     const { pos, fresh } = located
 
     let forecast: PressureForecast
@@ -94,6 +103,7 @@ export function usePressure(onFetched: (forecast: PressureForecast, pos: Positio
       fail('pressure', e, fresh ? pos : undefined)
       return
     }
+    if (turn !== latestRef.current) return
     const fetchedAt = Date.now()
     setState({
       status: 'ready',

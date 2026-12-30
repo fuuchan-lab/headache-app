@@ -59,7 +59,7 @@ export function VitalsLiveScan({ onRead, onClose }: Props) {
       await video.play().catch(() => undefined)
       setPhase('scanning')
 
-      const { readVitalsLocally } = await import('../scan/localOcr.ts')
+      const { readVitalsLocally, toPixels } = await import('../scan/localOcr.ts')
       const canvas = document.createElement('canvas')
       let last = ''
       while (!stopped) {
@@ -71,11 +71,7 @@ export function VitalsLiveScan({ onRead, onClose }: Props) {
           await new Promise((r) => setTimeout(r, 300))
           continue
         }
-        canvas.width = video.videoWidth
-        canvas.height = video.videoHeight
-        canvas.getContext('2d')!.drawImage(video, 0, 0)
-        const frame = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/jpeg', 0.9))
-        if (!frame || stopped) continue
+        const frame = toPixels(video, video.videoWidth, video.videoHeight, canvas)
         try {
           const reading = await readVitalsLocally(frame, (p) => setProgress(p.phase === 'loading' ? p.progress : null))
           if (stopped) return

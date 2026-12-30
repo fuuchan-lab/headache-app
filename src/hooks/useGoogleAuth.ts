@@ -23,7 +23,6 @@ export interface DriveAccount {
   email: string | null
   name: string | null
   avatarUrl: string | null
-  folderId: string
 }
 
 /** 画面に出すお知らせ。文言は表示時に言語に合わせて作る */
@@ -95,10 +94,16 @@ export function useGoogleAuth() {
         } else {
           await getAccessToken(true, prompt)
         }
-        const folderId = await ensureFolder()
-        const info = await fetchUserInfo()
+        const [info] = await Promise.all([fetchUserInfo(), ensureFolder()])
         setSession(true)
-        const next = { id: info.id, email: info.email, name: info.name, avatarUrl: info.picture, folderId }
+        // 名前などを読めなかった時は、前回のものを使う（消してしまうと、次回からアカウントを選ぶ画面が出る）
+        const known = prompt === 'select_account' || info.id ? null : last
+        const next = {
+          id: info.id ?? known?.id ?? null,
+          email: info.email ?? known?.email ?? null,
+          name: info.name ?? known?.name ?? null,
+          avatarUrl: info.picture ?? known?.avatarUrl ?? null,
+        }
         saveCachedAccount(next)
         offlineRestored.current = false
         setNeedsReauth(false)
@@ -107,8 +112,9 @@ export function useGoogleAuth() {
       } catch (e) {
         // 電波がないだけなら、ログインを取り消さない。前回のアカウントのまま開き、ネットが戻ったら再接続する
         const cached = loadCachedAccount()
-        if (restoring && cached && (isNetworkError(e) || navigator.onLine === false)) {
-          offlineRestored.current = true
+        if (cached && (isNetworkError(e) || navigator.onLine === false)) {
+          // タップでの取り直し（restoring でない時）は、「取り直し待ち」のままにして、次のタップでもう一度試す
+          if (restoring) offlineRestored.current = true
           setAccount(cached)
           return true
         }
@@ -158,13 +164,23 @@ export function useGoogleAuth() {
   // 「取り直し待ち」はここでは解除しない（解除すると、トークンが届く前に同期が始まって失敗する）。connect の成功・失敗の時に解除する
   useEffect(() => {
     if (!needsReauth) return
+    let busy = false
     const onClick = () => {
-      document.removeEventListener('click', onClick, true)
-      void connect()
+      // 電波がない間のタップでは試さない（ログイン画面を開けず、失敗するだけなので）。つながった後のタップを待つ
+      if (busy || navigator.onLine === false) return
+      busy = true
+      void connect().finally(() => {
+        busy = false
+      })
     }
     document.addEventListener('click', onClick, true)
     return () => document.removeEventListener('click', onClick, true)
   }, [needsReauth, connect])
+
+  /** 使っている間にトークンの期限が切れ、無言で取り直せなかった時に呼ぶ。次のタップで取り直す */
+  const requireReauth = useCallback(() => {
+    if (hasSession()) setNeedsReauth(true)
+  }, [])
 
   const login = useCallback(async () => {
     if (await connect()) {
@@ -194,7 +210,7 @@ export function useGoogleAuth() {
     }
   }, [connect, say])
 
-  return { account, needsReauth, connecting, notice, dismissNotice: () => setNotice(null), login, signOut, switchAccount }
+  return { account, needsReauth, requireReauth, connecting, notice, dismissNotice: () => setNotice(null), login, signOut, switchAccount }
 }
 
 export type GoogleAuth = ReturnType<typeof useGoogleAuth>

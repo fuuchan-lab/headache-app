@@ -28,7 +28,9 @@ export function parseCachedForecast(raw: string | null, now: number): CachedFore
     if (!isNum(c.fetchedAt) || !c.position || !isNum(c.position.lat) || !isNum(c.position.lon)) return null
     if (!f || !isNum(f.current) || !f.weather || !Array.isArray(f.series) || !Array.isArray(f.fine)) return null
     if (now - c.fetchedAt > CACHE_MAX_AGE_MS || c.fetchedAt - now > HOUR) return null
-    return { forecast: f, position: c.position, fetchedAt: c.fetchedAt }
+    // 以前のバージョンは、値の無い時刻（null）もそのまま保存していた
+    const series = f.series.filter((p) => isNum(p?.hpa))
+    return { forecast: { ...f, series }, position: c.position, fetchedAt: c.fetchedAt }
   } catch {
     return null
   }

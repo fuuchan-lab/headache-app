@@ -29,16 +29,19 @@ export function RecordEditor({ record, medicines, onSave, onCancel }: Props) {
     record.type === 'vitals' ? toVitalsInput(record) : EMPTY_VITALS_INPUT,
   )
 
-  const ts = fromLocalInput(when)
+  // 日時を変えていなければ、秒まで元のまま残す（入力欄は分までなので、同じ分の記録の順番が入れ替わってしまう）
+  const entered = when === toLocalInput(record.ts) ? record.ts : fromLocalInput(when)
   const parsedVitals = parseVitals(vitals)
   const valid =
-    ts !== null &&
+    entered !== null &&
     (record.type === 'headache' ||
       (record.type === 'medication' && name.trim() !== '') ||
       (record.type === 'vitals' && parsedVitals.ok))
 
   const submit = async () => {
-    if (ts === null || !valid) return
+    if (entered === null || !valid) return
+    // 未来の日時は、記録する時（WhenField）と同じく、いまの時刻にそろえる
+    const ts = entered === record.ts ? entered : Math.min(entered, Date.now())
     const common = { ts, note: note.trim(), synced: false }
     if (record.type === 'headache') await onSave({ ...record, ...common, level })
     else if (record.type === 'medication') {

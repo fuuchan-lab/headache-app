@@ -463,7 +463,6 @@ export function readSevenSegment(img: RGBAImage, box: Box, dark: boolean): strin
     return sx >= 0 && sx < w && y >= 0 && y < h ? mask[y * w + sx] : 0
   }
   // 字ごとの横の範囲（字の画素のある列が続く所）
-  if ((globalThis as { __seg?: boolean }).__seg) console.log('shear', bestShear, 'H', H, 'w', w)
   const cells: [number, number][] = []
   for (let x = 0; x < bestCols.length; ) {
     if (bestCols[x] === 0) {
@@ -491,7 +490,6 @@ export function readSevenSegment(img: RGBAImage, box: Box, dark: boolean): strin
       }
     }
     const ch = cb - ct + 1
-    if ((globalThis as { __seg?: boolean }).__seg) console.log('raw', s, e, ct, cb, n)
     if (n === 0) continue
     // 小さな点: 下の方なら小数点、それ以外（汚れ・記号の切れ端）は読まない
     if (ch < H * 0.3 && cw < H * 0.3) {
@@ -526,7 +524,6 @@ export function readSevenSegment(img: RGBAImage, box: Box, dark: boolean): strin
       frac(0.3, 0.41, 0.7, 0.59), // 真ん中
     ]
     // はっきり点いている（0.25 以上）か、はっきり消えている（0.12 未満）かのどちらかでなければ読まない
-    if ((globalThis as { __seg?: boolean }).__seg) console.log('cell', s, e, cw, H, segs.map((v) => v.toFixed(2)).join(' '))
     if (segs.some((v) => v >= 0.12 && v < 0.25)) return null
     const digit = SEGMENT_DIGITS[segs.map((v) => (v >= 0.25 ? '1' : '0')).join('')]
     if (digit === undefined) return null

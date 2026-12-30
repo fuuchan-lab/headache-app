@@ -5,7 +5,7 @@
  * そのまま読める。この端末に無い記録か、読み込む方が新しい記録だけ取り込み、次の同期でドライブにも反映する。
  * 服薬の写真は、同じフォルダー・ZIP にあれば一緒に取り込む（Excel には写真が入っていないので、データだけ）。
  */
-import { getAllRecords, getPhoto, putPhoto, putRecord } from './db.ts'
+import { getAllRecords, getPhotoIds, putPhoto, updateRecords } from './db.ts'
 import { downloadBlob, downloadText, listFolderFiles } from './drive.ts'
 import { readExcelData } from './excelPackage.ts'
 import { mergeImported, PACKAGE_DATA_FILE, parseMonthFile, photoFileName } from './syncMerge.ts'
@@ -33,24 +33,23 @@ async function applyImport(dataText: string, findPhoto: (photoId: string) => Pro
     throw new ImportDataMissingError()
   }
   const local = new Map((await getAllRecords()).map((r) => [r.id, r]))
-  let imported = 0
+  const photoIds = new Set(await getPhotoIds())
   let photos = 0
   for (const r of remote) {
     const record = mergeImported(local.get(r.id), r)
     if (!record) continue
     // 写真がこの端末に無ければ、同じフォルダー・ZIP から取り込む（無ければ、ドライブの同期で届くこともあるので ID は残す）
-    if (record.type === 'medication' && record.photoId && !(await getPhoto(record.photoId))) {
+    if (record.type === 'medication' && record.photoId && !photoIds.has(record.photoId)) {
       const blob = await findPhoto(record.photoId)
       if (blob) {
         await putPhoto({ id: record.photoId, blob, synced: false })
+        photoIds.add(record.photoId)
         photos++
       }
     }
-    await putRecord(record)
-    local.set(record.id, record)
-    if (record.type !== 'pressure') imported++
   }
-  return { imported, photos }
+  const saved = await updateRecords(remote, mergeImported)
+  return { imported: saved.filter((r) => r.type !== 'pressure').length, photos }
 }
 
 /** ドライブの、書き出しごとのフォルダー（Headache_YYYYMMDD-HHMM）から読み込む */

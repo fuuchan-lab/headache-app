@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { FILE_VERSION, fileKindOf, parseRecordFile, serializeRecordFile, upgradeRecord } from './recordSchema.ts'
-import { mergeRecord, monthFileName, parseMonthFileName } from './syncMerge.ts'
+import { MONTH_FILE_RE, mergeRecord, monthFileName } from './syncMerge.ts'
 import type { AppRecord } from './types.ts'
 
 test('最初の版の記録（同期の印・メモが無い）を今の形にそろえる', () => {
@@ -56,9 +56,9 @@ test('古いバージョンが知らない種類（体調）は .v2.json に分�
   assert.equal(fileKindOf('vitals'), 'v2')
   assert.equal(monthFileName('2026-12', 'legacy'), 'records-2026-12.json')
   assert.equal(monthFileName('2026-12', 'v2'), 'records-2026-12.v2.json')
-  assert.deepEqual(parseMonthFileName('records-2026-12.v2.json'), { month: '2026-12', kind: 'v2' })
-  assert.deepEqual(parseMonthFileName('records-2026-12.json'), { month: '2026-12', kind: 'legacy' })
-  assert.equal(parseMonthFileName('settings.json'), null)
+  assert.ok(MONTH_FILE_RE.test('records-2026-12.v2.json'))
+  assert.ok(MONTH_FILE_RE.test('records-2026-12.json'))
+  assert.ok(!MONTH_FILE_RE.test('settings.json'))
   // 公開済みの古いバージョンの判定（/^records-\d{4}-\d{2}\.json$/）には、.v2.json は当たらない
   assert.equal(/^records-\d{4}-\d{2}\.json$/.test('records-2026-12.v2.json'), false)
 })

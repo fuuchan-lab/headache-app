@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { DAY, HOUR, MIN_SPAN, autoWindow, chooseTicks, clampWindow, coversAll, panWindow, zoomWindow } from './chartView.ts'
+import { DAY, HOUR, MIN_SPAN, autoWindow, chooseTicks, clampWindow, coversAll, extent, panWindow, thinPoints, zoomWindow } from './chartView.ts'
 
 const at = (d: number, h = 0) => new Date(2026, 8, d, h).getTime()
 
@@ -107,4 +107,22 @@ test('presetWindow は予報の終わりより先へは出ない', async () => {
   const limits = { from: at(1), to: now + 2 * HOUR }
   const w = presetWindow(24, now, limits)
   assert.equal(w.to, limits.to)
+})
+
+test('extent: 件数がとても多くても、最小と最大を返す', () => {
+  const values = Array.from({ length: 300_000 }, (_, i) => i % 1000)
+  assert.deepEqual(extent(values), [0, 999])
+})
+
+test('thinPoints: 点を減らしても、山・谷・両端と、残すべき点は消さない', () => {
+  const points = Array.from({ length: 1000 }, (_, i) => ({ t: i, v: i === 333 ? 1050 : i === 777 ? 950 : 1000, keep: i === 500 }))
+  const out = thinPoints(points, 100, (p) => (p.keep ? null : p.v))
+  assert.ok(out.length <= 45, String(out.length))
+  for (const i of [0, 333, 500, 777, 999]) assert.ok(out.includes(points[i]), String(i))
+  assert.deepEqual(out, [...out].sort((a, b) => a.t - b.t))
+})
+
+test('thinPoints: 点が少なければそのまま返す', () => {
+  const points = [{ t: 0, v: 1 }, { t: 1, v: 5 }, { t: 2, v: 3 }]
+  assert.deepEqual(thinPoints(points, 1, (p) => p.v), points)
 })

@@ -17,7 +17,9 @@ import {
   chooseTicks,
   clampWindow,
   coversAll,
+  extent,
   presetWindow,
+  thinPoints,
   zoomWindow,
   type TimeWindow,
 } from '../chartView.ts'
@@ -57,11 +59,15 @@ interface Point {
   ahead?: number
 }
 
+/** 気圧の点を間引く細かさ。見えている幅を、この数に区切る（スマホの画面の幅の点の数に近い値） */
+const PRESSURE_BUCKETS = 300
+
 const PRESSURE_COLOR = '#0f766e'
 
 interface MedMark {
   id: string
   t: number
+  title: string
   name: string
   color: string
   /** まるごとの錠剤アイコンの数（2錠なら2つ） */
@@ -152,18 +158,30 @@ export function PressureChart({ records, medicines, forecast, fetchedAt, now }: 
     const margin = (winTo - winFrom) / 2
     const near = records.filter((r) => r.ts >= winFrom - margin && r.ts <= winTo + margin).sort((a, b) => a.ts - b.ts)
     const visible = near.filter((r) => r.ts >= winFrom && r.ts <= winTo)
-    const points: Point[] = near.flatMap((r): Point[] => {
+    const all: Point[] = near.flatMap((r): Point[] => {
       if (r.type === 'headache') return [{ t: r.ts, id: r.id, level: r.level, pressure: r.pressure ?? undefined }]
       if (r.type === 'pressure' && r.pressure !== null) return [{ t: r.ts, pressure: r.pressure }]
       return []
     })
     // 予報の点。先頭（取得した時刻の気圧）で実績の線とつながる
     const aheadNear = outlook.filter((p) => p.t >= winFrom - margin && p.t <= winTo + margin)
-    for (const p of aheadNear) points.push({ t: p.t, ahead: p.hpa })
-    points.sort((a, b) => a.t - b.t)
+    for (const p of aheadNear) all.push({ t: p.t, ahead: p.hpa })
+    all.sort((a, b) => a.t - b.t)
+    const points = thinPoints(all, (winTo - winFrom) / PRESSURE_BUCKETS, (p) =>
+      p.id === undefined && p.ahead === undefined ? (p.pressure ?? null) : null,
+    )
     const meds: MedMark[] = visible.flatMap((r): MedMark[] =>
       r.type === 'medication'
-        ? [{ id: r.id, t: r.ts, name: r.name, color: colorFor(medicines, r.name), ...pillCounts(r.tablets ?? 1) }]
+        ? [
+            {
+              id: r.id,
+              t: r.ts,
+              title: recordTitle(r, t, lang),
+              name: r.name,
+              color: colorFor(medicines, r.name),
+              ...pillCounts(r.tablets ?? 1),
+            },
+          ]
         : [],
     )
     // メモのある記録には付箋マークを付ける
@@ -175,9 +193,8 @@ export function PressureChart({ records, medicines, forecast, fetchedAt, now }: 
       ...(visible.length > 0 ? visible : near).flatMap((r) => (r.pressure !== null ? [r.pressure] : [])),
       ...aheadNear.filter((p) => p.t >= winFrom && p.t <= winTo).map((p) => p.hpa),
     ]
-    const pressureDomain: [number, number] = inView.length
-      ? [Math.floor(Math.min(...inView)) - 2, Math.ceil(Math.max(...inView)) + 2]
-      : [990, 1030]
+    const [low, high] = inView.length ? extent(inView) : [992, 1028]
+    const pressureDomain: [number, number] = [Math.floor(low) - 2, Math.ceil(high) + 2]
     return { points, meds, notes, pressureDomain }
   }, [records, outlook, medicines, winFrom, winTo, t, lang])
 
@@ -188,9 +205,10 @@ export function PressureChart({ records, medicines, forecast, fetchedAt, now }: 
   }, [meds])
 
   const opened = openId ? records.find((r) => r.id === openId) : undefined
-  const ticks = useMemo(() => chooseTicks(win), [win])
+  const ticks = useMemo(() => chooseTicks({ from: winFrom, to: winTo }), [winFrom, winTo])
+  const plottable = useMemo(() => records.filter((r) => r.type === 'headache' || r.pressure !== null).length, [records])
 
-  if (records.filter((r) => r.type === 'headache' || r.pressure !== null).length < 2) {
+  if (plottable < 2) {
     return (
       <section className="card">
         <h2>{t('chart.title')}</h2>
@@ -204,10 +222,6 @@ export function PressureChart({ records, medicines, forecast, fetchedAt, now }: 
   const nowInView = outlook.length > 0 && now >= win.from && now <= win.to
   // 軸の線の位置（ここを基準に、錠剤は少し上・付箋は少し下へずらして描く）
   const axisY = pressureDomain[0] + 0.01
-  const titleOf = (id: string) => {
-    const r = records.find((x) => x.id === id)
-    return r && r.type !== 'pressure' ? recordTitle(r, t, lang) : ''
-  }
   const tickLabel = (v: number) => {
     const d = new Date(v)
     const date = `${d.getMonth() + 1}/${d.getDate()}`
@@ -347,7 +361,7 @@ export function PressureChart({ records, medicines, forecast, fetchedAt, now }: 
                   return (
                     <g
                       role="button"
-                      aria-label={t('chart.openRecord', { title: titleOf(m.id) })}
+                      aria-label={t('chart.openRecord', { title: m.title })}
                       style={{ cursor: 'pointer' }}
                       onClick={() => setOpenId(m.id)}
                     >

@@ -26,6 +26,10 @@ const TOKEN_KEY = 'headache-drive-token'
 const SESSION_KEY = 'headache-drive-session'
 
 let accessToken: string | null = null
+/** accessToken の期限 (epoch ms) */
+let tokenExpiresAt = 0
+/** この余裕を切ったら、期限切れとして取り直す */
+const TOKEN_MARGIN_MS = 30_000
 let folderIdCache: string | null = null
 /**
  * 前回ログインしたアカウント（Google のアカウント ID）。Google に伝えると、アカウントを選ぶ画面を飛ばせる
@@ -63,8 +67,10 @@ export function setSession(active: boolean) {
 
 function storeToken(token: string, expiresInSeconds: string | number) {
   const ms = Number(expiresInSeconds) > 0 ? Number(expiresInSeconds) * 1000 : 55 * 60_000
+  accessToken = token
+  tokenExpiresAt = Date.now() + ms
   try {
-    localStorage.setItem(TOKEN_KEY, JSON.stringify({ accessToken: token, expiresAt: Date.now() + ms }))
+    localStorage.setItem(TOKEN_KEY, JSON.stringify({ accessToken: token, expiresAt: tokenExpiresAt }))
   } catch {
     // トークンはメモリ上でも使える
   }
@@ -77,8 +83,9 @@ export function restoreStoredToken(): boolean {
     if (!raw) return false
     const parsed = JSON.parse(raw) as { accessToken?: string; expiresAt?: number }
     if (!parsed.accessToken || !Number.isFinite(parsed.expiresAt)) return false
-    if ((parsed.expiresAt as number) <= Date.now() + 30_000) return false
+    if ((parsed.expiresAt as number) <= Date.now() + TOKEN_MARGIN_MS) return false
     accessToken = parsed.accessToken
+    tokenExpiresAt = parsed.expiresAt as number
     return true
   } catch {
     return false
@@ -119,9 +126,21 @@ const LOGIN_TIMEOUT_MS = 3 * 60_000
  * 読み込み済みなら、await を挟まずにその場で requestAccessToken を呼ぶ（呼び出し元も、操作の直後に呼ぶこと）。
  */
 export function getAccessToken(interactive = true, promptOverride: string | null = null): Promise<string> {
-  if (typeof google !== 'undefined' && google.accounts?.oauth2) return requestToken(interactive, promptOverride)
-  return waitForGis().then(() => requestToken(interactive, promptOverride))
+  // 同時に送った通信がそろって期限切れになっても、取り直しは1回だけにする（ポップアップを重ねない）
+  if (!interactive && pendingToken) return pendingToken
+  const request =
+    typeof google !== 'undefined' && google.accounts?.oauth2
+      ? requestToken(interactive, promptOverride)
+      : waitForGis().then(() => requestToken(interactive, promptOverride))
+  const pending = request.finally(() => {
+    if (pendingToken === pending) pendingToken = null
+  })
+  pendingToken = pending
+  return pending
 }
+
+/** 取得中のトークン */
+let pendingToken: Promise<string> | null = null
 
 function requestToken(interactive: boolean, promptOverride: string | null): Promise<string> {
   // ポップアップが閉じた通知は、ログインが成功していても、スマホなどでトークンより先に届くことがある。
@@ -141,7 +160,6 @@ function requestToken(interactive: boolean, promptOverride: string | null): Prom
         waiter.fail('drive_scope_not_granted')
         return
       }
-      accessToken = res.access_token
       forceConsent = false
       storeToken(res.access_token, res.expires_in)
       waiter.resolve(res.access_token)
@@ -156,24 +174,53 @@ function requestToken(interactive: boolean, promptOverride: string | null): Prom
   return waiter.promise
 }
 
-async function driveFetch(url: string, init: RequestInit = {}, allowRetry = true): Promise<Response> {
-  const res = await fetch(url, {
-    ...init,
-    headers: { ...(init.headers ?? {}), Authorization: `Bearer ${accessToken}` },
-  })
-  if (res.status === 401 && allowRetry) {
-    await getAccessToken(false)
-    return driveFetch(url, init, false)
-  }
-  if (!res.ok) throw new Error(`drive-request-failed-${res.status}`)
-  return res
+/** 混雑・一時的な不調で断られた時に、待ってから送り直す間隔 */
+const RETRY_WAITS_MS = [600, 2000]
+
+/** 少し待って送り直せば通る見込みのある失敗か */
+async function isTemporary(res: Response, method: string): Promise<boolean> {
+  if (res.status === 429) return true
+  // Google ドライブは、送りすぎの時に 403 を返すこともある
+  if (res.status === 403) return /rateLimitExceeded/i.test(await res.clone().text())
+  // POST（新しいファイルの作成）は、断られたように見えて実は作られていることがある。二重に作らないよう、送り直さない
+  return res.status >= 500 && method !== 'POST'
 }
 
-/** 指定の名前のフォルダーを探して ID を返す（なければ null） */
+async function driveFetch(url: string, init: RequestInit = {}): Promise<Response> {
+  // 期限切れと分かっているトークンでは送らない（必ず 401 になり、往復が無駄になる）
+  if (!accessToken || Date.now() > tokenExpiresAt - TOKEN_MARGIN_MS) {
+    // 同期の途中でログアウトした時に、ログイン画面を出してしまわないように
+    if (!accessToken && !hasSession()) throw new Error('signed-out')
+    await getAccessToken(false)
+  }
+  let renewed = false
+  let retries = 0
+  for (;;) {
+    const token = accessToken
+    const res = await fetch(url, { ...init, headers: { ...(init.headers ?? {}), Authorization: `Bearer ${token}` } })
+    if (res.ok) return res
+    if (res.status === 401 && !renewed && hasSession()) {
+      renewed = true
+      // 待っている間に、ほかの通信が取り直していれば、それを使う
+      if (accessToken === token) await getAccessToken(false)
+      continue
+    }
+    if (retries < RETRY_WAITS_MS.length && (await isTemporary(res, init.method ?? 'GET'))) {
+      const wait = RETRY_WAITS_MS[retries++] * (1 + Math.random() / 2)
+      await new Promise((resolve) => setTimeout(resolve, wait))
+      continue
+    }
+    // フォルダーが消されていたら、次の同期で探し直す（作り直す）
+    if (res.status === 404) folderIdCache = null
+    throw new Error(`drive-request-failed-${res.status}`)
+  }
+}
+
+/** 指定の名前のフォルダーを探して ID を返す（なければ null）。同じ名前が複数あれば、どの端末でも同じもの（最初に作ったもの）を使う */
 async function findFolder(name: string): Promise<string | null> {
   const escaped = name.replace(/\\/g, '\\\\').replace(/'/g, "\\'")
   const q = encodeURIComponent(`name='${escaped}' and mimeType='application/vnd.google-apps.folder' and trashed=false`)
-  const list = await driveFetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name)&spaces=drive`)
+  const list = await driveFetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id)&orderBy=createdTime&spaces=drive`)
   const { files } = (await list.json()) as { files?: { id: string }[] }
   return files && files.length > 0 ? files[0].id : null
 }
@@ -284,9 +331,11 @@ export async function listSubfolders(parentId: string): Promise<DriveFolder[]> {
   return data.files ?? []
 }
 
-/** フォルダー内のファイルを全件取得する */
+/** フォルダー内のファイルを全件取得する（書き出しのサブフォルダーは含めない） */
 export async function listFolderFiles(folderId: string): Promise<DriveFile[]> {
-  const q = encodeURIComponent(`'${folderId}' in parents and trashed=false`)
+  const q = encodeURIComponent(
+    `'${folderId}' in parents and mimeType!='application/vnd.google-apps.folder' and trashed=false`,
+  )
   const files: DriveFile[] = []
   let pageToken = ''
   do {

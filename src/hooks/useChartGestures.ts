@@ -31,13 +31,28 @@ interface Gesture {
  */
 export function useChartGestures(opts: Options) {
   const optsRef = useRef(opts)
+  /** 操作で決まったが、まだ画面に反映していない表示範囲 */
+  const nextRef = useRef<TimeWindow | null>(null)
+  const frameRef = useRef(0)
   useEffect(() => {
     optsRef.current = opts
+    if (frameRef.current === 0) nextRef.current = null
   })
+  useEffect(() => () => cancelAnimationFrame(frameRef.current), [])
+
+  const currentWindow = () => nextRef.current ?? optsRef.current.window
+  /** 表示範囲を変える。指の動きは画面の描き換えより多く届くことがあるので、1回の描き換えにつき1度だけ反映する */
+  const change = (w: TimeWindow) => {
+    nextRef.current = w
+    if (frameRef.current !== 0) return
+    frameRef.current = requestAnimationFrame(() => {
+      frameRef.current = 0
+      if (nextRef.current) optsRef.current.onChange(nextRef.current)
+    })
+  }
 
   const pointers = useRef(new Map<number, number>()) // pointerId → clientX
   const gesture = useRef<Gesture | null>(null)
-  const containerRef = useRef<HTMLDivElement | null>(null)
 
   const xs = () => [...pointers.current.values()]
   const spread = () => {
@@ -46,7 +61,7 @@ export function useChartGestures(opts: Options) {
   }
   const startGesture = (moved: boolean) => {
     gesture.current = {
-      base: optsRef.current.window,
+      base: currentWindow(),
       startX: xs()[0] ?? 0,
       startDistance: spread(),
       moved,
@@ -64,7 +79,7 @@ export function useChartGestures(opts: Options) {
     pointers.current.set(e.pointerId, e.clientX)
     const g = gesture.current
     const rect = e.currentTarget.getBoundingClientRect()
-    const { limits, onChange } = optsRef.current
+    const { limits } = optsRef.current
 
     if (pointers.current.size >= 2) {
       // ピンチ: 2本の指の間隔の変化で拡大縮小。2本の中点の下にある時刻は動かさない
@@ -72,7 +87,7 @@ export function useChartGestures(opts: Options) {
       const [a, b] = xs()
       const anchor = Math.min(1, Math.max(0, ((a + b) / 2 - rect.left) / rect.width))
       g.moved = true
-      onChange(zoomWindow(g.base, spread() / g.startDistance, anchor, limits))
+      change(zoomWindow(g.base, spread() / g.startDistance, anchor, limits))
       return
     }
 
@@ -89,7 +104,7 @@ export function useChartGestures(opts: Options) {
     }
     g.moved = true
     const spanMs = g.base.to - g.base.from
-    onChange(panWindow(g.base, (-dx / rect.width) * spanMs, limits))
+    change(panWindow(g.base, (-dx / rect.width) * spanMs, limits))
   }, [])
 
   const onPointerEnd = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
@@ -108,23 +123,17 @@ export function useChartGestures(opts: Options) {
   }, [])
 
   // Ctrl + ホイール。ページのスクロールと区別するため、ブラウザ標準の拡大を止める必要があり、passive にできない
-  const setContainer = useCallback((el: HTMLDivElement | null) => {
-    containerRef.current = el
-  }, [])
-  useEffect(() => {
-    const el = containerRef.current
-    if (!el) return
+  const setContainer = useCallback((el: HTMLDivElement) => {
     const onWheel = (e: WheelEvent) => {
       if (!e.ctrlKey) return
       e.preventDefault()
-      const { window, limits, onChange } = optsRef.current
       const rect = el.getBoundingClientRect()
       const anchor = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width))
-      onChange(zoomWindow(window, Math.exp(-e.deltaY * 0.01), anchor, limits))
+      change(zoomWindow(currentWindow(), Math.exp(-e.deltaY * 0.01), anchor, optsRef.current.limits))
     }
     el.addEventListener('wheel', onWheel, { passive: false })
     return () => el.removeEventListener('wheel', onWheel)
-  })
+  }, [])
 
   return {
     setContainer,

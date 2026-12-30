@@ -16,6 +16,15 @@ interface Props {
 export function MedicationForm({ medicines, onSave }: Props) {
   const { t } = useI18n()
   const [name, setName] = useState(medicines[0]?.name ?? '')
+  // この画面は閉じずに残るので、設定で薬の名前を変えた・消した時は、選んでいる薬も合わせる
+  const [knownMedicines, setKnownMedicines] = useState(medicines)
+  if (medicines !== knownMedicines) {
+    setKnownMedicines(medicines)
+    const selected = knownMedicines.find((m) => m.name === name)
+    if (selected && !medicines.some((m) => m.name === name)) {
+      setName((medicines.find((m) => m.id === selected.id) ?? medicines[0])?.name ?? '')
+    }
+  }
   const [tablets, setTablets] = useState(1)
   const [note, setNote] = useState('')
   const [photo, setPhoto] = useState<Blob | null>(null)

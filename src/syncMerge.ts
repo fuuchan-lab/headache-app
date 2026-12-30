@@ -1,5 +1,6 @@
 /** 同期の「どちらを採用するか」などの純粋な処理。ブラウザ機能に依存しない */
 import {
+  fileKindOf,
   parseRecordFile,
   serializeRecordFile,
   type MonthFileKind,
@@ -15,12 +16,6 @@ export type { RemoteRecord } from './recordSchema.ts'
  */
 export const MONTH_FILE_RE = /^records-(\d{4}-\d{2})(\.v2)?\.json$/
 
-/** ファイル名から月と種類を取り出す。月別ファイルでなければ null */
-export function parseMonthFileName(name: string): { month: string; kind: MonthFileKind } | null {
-  const m = MONTH_FILE_RE.exec(name)
-  return m ? { month: m[1], kind: m[2] ? 'v2' : 'legacy' } : null
-}
-
 /** 記録の作成時刻 (UTC) から月別ファイルの月を決める。作成時刻は変わらないので、日時を編集してもファイルは移らない */
 export function monthOf(r: { createdAt: number }): string {
   return new Date(r.createdAt).toISOString().slice(0, 7)
@@ -28,6 +23,17 @@ export function monthOf(r: { createdAt: number }): string {
 
 export const monthFileName = (month: string, kind: MonthFileKind = 'legacy') =>
   kind === 'legacy' ? `records-${month}.json` : `records-${month}.v2.json`
+/** 記録を置く月別ファイルの名前 */
+export const fileNameOf = (r: { createdAt: number; type: string }) => monthFileName(monthOf(r), fileKindOf(r.type))
+
+/**
+ * ドライブに送ったはず（同期済み）なのに、ファイルに入っていない記録。
+ * files は、ファイル名 → いま入っている記録の ID。ここに無いファイルの記録は調べない
+ */
+export function missingFromFile(records: AppRecord[], files: ReadonlyMap<string, ReadonlySet<string>>): AppRecord[] {
+  return records.filter((r) => r.synced && files.get(fileNameOf(r))?.has(r.id) === false)
+}
+
 export const photoFileName = (id: string) => `photo-${id}.jpg`
 /** 書き出し（Excel・写真・データ）の中の、記録のデータ。ドライブの月別ファイルと同じ形式 */
 export const PACKAGE_DATA_FILE = 'headache-data.json'

@@ -24,6 +24,11 @@ export function needsUserGesture(e: unknown): boolean {
   ].includes(e.message)
 }
 
+/** 同期の途中で、ログインの期限が切れていて取り直せなかったか。画面のタップで取り直すまで、同期は続けられない */
+export function isAuthExpired(e: unknown): boolean {
+  return needsUserGesture(e) || (e instanceof Error && e.message === 'drive-request-failed-401')
+}
+
 /**
  * 電波がない・通信できないことによる失敗か。
  * fetch は通信できないと TypeError になる。Google のログイン用スクリプトを読み込めない場合も同じ扱いにする。

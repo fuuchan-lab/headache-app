@@ -25,3 +25,12 @@ test('壊れた・形の違うデータは null', () => {
   assert.equal(parseCachedForecast('{', NOW), null)
   assert.equal(parseCachedForecast(JSON.stringify({ fetchedAt: NOW }), NOW), null)
 })
+
+test('以前のバージョンが保存した、気圧の無い時刻は取り除く', () => {
+  const saved = JSON.parse(entry(NOW))
+  saved.forecast.series = [{ t: NOW, hpa: 1000, code: 0, isDay: true }, { t: NOW + 1, hpa: null, code: null, isDay: false }]
+  assert.deepEqual(
+    parseCachedForecast(JSON.stringify(saved), NOW)?.forecast.series.map((p) => p.hpa),
+    [1000],
+  )
+})

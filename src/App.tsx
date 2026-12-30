@@ -32,6 +32,7 @@ export default function App() {
   const {
     records,
     unsyncedCount,
+    unsyncedKey,
     reload,
     addHeadache,
     addMedication,
@@ -44,14 +45,20 @@ export default function App() {
   const auth = useGoogleAuth()
   const {
     medicines,
-    dirty: medicinesDirty,
+    unsyncedKey: medicinesUnsyncedKey,
     refresh: refreshMedicines,
     add: addMedicine,
     update: updateMedicineSetting,
     remove: removeMedicine,
     move: moveMedicine,
   } = useMedicines()
-  const sync = useSync(auth.account !== null && !auth.needsReauth, unsyncedCount, medicinesDirty, reload, refreshMedicines)
+  const sync = useSync({
+    session: auth.account === null ? 'none' : auth.needsReauth ? 'waiting' : 'ready',
+    pendingKey: unsyncedKey || medicinesUnsyncedKey ? `${unsyncedKey ?? ''}|${medicinesUnsyncedKey ?? ''}` : null,
+    reload,
+    onSynced: refreshMedicines,
+    onAuthExpired: auth.requireReauth,
+  })
 
   const pressure = usePressure((forecast, pos) => {
     void logPressure({ pressure: forecast.current, lat: pos.lat, lon: pos.lon })
@@ -73,8 +80,9 @@ export default function App() {
   // 前回の取得分（オフライン時など）を表示している間は、いまの気圧ではないので記録に付けない
   const currentPressure = pressure.fromCache ? null : (pressure.forecast?.current ?? null)
 
+  /** 画面を開いたまま時間がたった気圧は、もう「いまの気圧」ではないので、記録に付けない */
   const snapshot = (): Snapshot => ({
-    pressure: currentPressure,
+    pressure: pressure.fetchedAt !== null && Date.now() - pressure.fetchedAt < SUBSTITUTE_MS ? currentPressure : null,
     lat: pressure.position?.lat ?? null,
     lon: pressure.position?.lon ?? null,
   })
@@ -86,7 +94,8 @@ export default function App() {
   const snapshotAt = async (ts: number): Promise<Snapshot> => {
     const now = snapshot()
     const age = Date.now() - ts
-    if (Math.abs(age) < NEAR_NOW_MS) return now
+    // 取得した気圧が古くなっている時は、いまの記録でも調べ直す（電波がなければ気圧なし）
+    if (Math.abs(age) < NEAR_NOW_MS && (now.pressure !== null || pressure.fromCache || !pressure.forecast)) return now
     // 過去の気圧は、いまの気圧では代われない。調べられない時は気圧なしで記録する
     const fallback: Snapshot = { ...now, pressure: age < SUBSTITUTE_MS ? now.pressure : null }
     if (now.lat === null || now.lon === null) return fallback

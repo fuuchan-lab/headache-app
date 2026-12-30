@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { getAllRecords, putPhoto, putRecord, softDeleteRecord } from '../db.ts'
+import { getAllRecords, putPhoto, putPressureIf, putRecord, softDeleteRecord, updateRecords } from '../db.ts'
 import { shouldLogPressure } from '../pressureLog.ts'
 import type { AppRecord, HeadacheLevel, MedicationRecord } from '../types.ts'
 import type { VitalsValues } from '../vitals.ts'
@@ -30,7 +30,12 @@ export function useRecords() {
   }, [reload])
 
   const records = useMemo(() => all.filter((r) => !r.deleted), [all])
-  const unsyncedCount = useMemo(() => all.filter((r) => !r.synced).length, [all])
+  /** 未同期の記録の件数と、内容が変わったことを見分けるための文字列（同期のきっかけに使う） */
+  const { unsyncedCount, unsyncedKey } = useMemo(() => {
+    const unsynced = all.filter((r) => !r.synced)
+    const latest = unsynced.reduce((max, r) => Math.max(max, r.updatedAt), 0)
+    return { unsyncedCount: unsynced.length, unsyncedKey: unsynced.length > 0 ? `${unsynced.length}:${latest}` : null }
+  }, [all])
 
   const addHeadache = useCallback(
     async (level: HeadacheLevel, note: string, ts: number, snap: Snapshot) => {
@@ -74,10 +79,9 @@ export function useRecords() {
   const logPressure = useCallback(
     async (snap: Snapshot) => {
       // 頭痛・服薬の記録に付いた気圧ではなく、開いた時の自動記録だけを見て、二重記録かどうか判断する
-      const last = (await getAllRecords()).find((r) => !r.deleted && r.type === 'pressure')
-      if (!shouldLogPressure(last?.ts ?? null, Date.now())) return
-      await putRecord({ ...stamps(Date.now()), type: 'pressure', ...snap })
-      await reload()
+      const now = Date.now()
+      const logged = await putPressureIf({ ...stamps(now), type: 'pressure', ...snap }, (last) => shouldLogPressure(last, now))
+      if (logged) await reload()
     },
     [reload],
   )
@@ -94,10 +98,11 @@ export function useRecords() {
   const renameMedication = useCallback(
     async (oldName: string, newName: string) => {
       const now = Date.now()
-      const targets = (await getAllRecords()).flatMap((r) =>
-        r.type === 'medication' && !r.deleted && r.name === oldName ? [r] : [],
+      await updateRecords(await getAllRecords(), (r) =>
+        r?.type === 'medication' && !r.deleted && r.name === oldName
+          ? { ...r, name: newName, updatedAt: now, synced: false }
+          : null,
       )
-      await Promise.all(targets.map((r) => putRecord({ ...r, name: newName, updatedAt: now, synced: false })))
       await reload()
     },
     [reload],
@@ -114,6 +119,7 @@ export function useRecords() {
   return {
     records,
     unsyncedCount,
+    unsyncedKey,
     reload,
     addHeadache,
     addMedication,

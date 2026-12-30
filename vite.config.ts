@@ -7,10 +7,13 @@ export default defineConfig({
   base: './',
   // iPhone 7（iOS 15 までしか上がらない）でも動くよう、Safari 15 で読める書き方に変換する
   build: { target: ['es2021', 'safari15', 'chrome100'] },
+  // 端末の中の OCR を動かす Worker（src/scan/ocrWorker.ts）。中で import() を使うので、ES モジュールで出力する
+  worker: { format: 'es' },
   plugins: [
     react(),
     VitePWA({
       registerType: 'autoUpdate',
+      includeManifestIcons: false,
       includeAssets: ['favicon.svg', 'favicon.ico', 'favicon-16.png', 'favicon-32.png', 'apple-touch-icon.png'],
       manifest: {
         name: '頭痛ログ',
@@ -34,13 +37,14 @@ export default defineConfig({
         ],
       },
       workbox: {
-        // 電波がない時に開いても、画面・ヘルプ・アイコンまで表示できるよう、すべて端末に保存しておく
+        // 電波がない時に開いても、画面・ヘルプまで表示できるよう、端末に保存しておく。
+        // ホーム画面に追加する時だけ使う大きいアイコンは、OS が別に保存するので入れない（includeManifestIcons も切る）
         globPatterns: ['**/*.{js,css,html,png,svg,ico,webmanifest}'],
         // 端末の中の OCR（AI のキーが無い時の写真の読み取り）の部品は大きい（モデル約 21MB・wasm 約 10MB・ONNX Runtime の
         // JS 約 200KB）。使わない人にまで最初に保存させないよう、まとめて保存する一覧には入れない
         // （下の runtimeCaching で、初めて使う時に保存する）
         // Claude の API キーを入れた人だけが使う部品（約 190KB）も同じく、使う時に保存する
-        globIgnores: ['**/ort*.js', '**/*.wasm', '**/*.onnx', 'ocr/**', '**/aiAnthropic*.js'],
+        globIgnores: ['icon-512.png', 'icon-maskable-*.png', '**/ort*.js', '**/*.wasm', '**/*.onnx', 'ocr/**', '**/aiAnthropic*.js'],
         runtimeCaching: [
           {
             // Claude で写真を読み取る時の部品。初めて使う時に読み込んで保存する（ファイル名に中身の印が付くので、古くならない）

@@ -3,6 +3,7 @@ import { ensureFolder, ensureSubfolder, uploadFile } from './drive.ts'
 import { exportFileName, exportPackageName } from './excelData.ts'
 import { XLSX_MIME, buildWorkbook } from './excelWorkbook.ts'
 import type { Lang, TFn } from './i18n/context.ts'
+import { forEachLimit } from './parallel.ts'
 import { PACKAGE_DATA_FILE, photoFileName, serializeMonth } from './syncMerge.ts'
 import type { AppRecord } from './types.ts'
 import { createZip, type ZipEntry } from './zip.ts'
@@ -44,14 +45,14 @@ export async function exportToDrive(records: AppRecord[], t: TFn, lang: Lang, no
   const folderName = exportPackageName(now)
   const folderId = await ensureFolder()
   const subId = await ensureSubfolder(folderId, folderName)
-  for (const f of await collectPackageFiles(records, workbook, exportFileName(now))) {
+  await forEachLimit(await collectPackageFiles(records, workbook, exportFileName(now)), 3, async (f) => {
     await uploadFile({
       name: f.name,
       mimeType: f.name.endsWith('.json') ? 'application/json' : f.name.endsWith('.jpg') ? 'image/jpeg' : XLSX_MIME,
-      blob: new Blob([f.data.slice()]),
+      blob: new Blob([f.data as BlobPart]),
       parentId: subId,
     })
-  }
+  })
   return { name: folderName, id: subId, isFolder: true }
 }
 
