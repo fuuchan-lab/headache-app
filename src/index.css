@@ -306,6 +306,41 @@ button.link:disabled {
   touch-action: pan-y;
   user-select: none;
   -webkit-user-select: none;
+  position: relative;
+}
+
+/* 頭痛の点の吹き出し。点の上に出し、上に余白がない時は下に出す */
+.chart-tip {
+  position: absolute;
+  z-index: 2;
+  transform: translate(-50%, calc(-100% - 12px));
+  padding: 8px 10px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.2);
+  font-size: 0.85rem;
+}
+
+.chart-tip.below {
+  transform: translate(-50%, 12px);
+}
+
+.chart-tip button {
+  width: 100%;
+  margin-top: 6px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--accent);
+  font: inherit;
+}
+
+/* 点やアイコンをタップした後に、グラフの中を大きく囲む黒い枠が出ないようにする */
+.chart svg,
+.chart svg * {
+  outline: none;
 }
 
 .history {

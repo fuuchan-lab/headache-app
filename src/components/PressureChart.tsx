@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   CartesianGrid,
   ComposedChart,
@@ -6,7 +6,6 @@ import {
   ReferenceDot,
   ReferenceLine,
   ResponsiveContainer,
-  Tooltip,
   XAxis,
   YAxis,
 } from 'recharts'
@@ -93,17 +92,39 @@ interface LevelDotProps {
   cx?: number
   cy?: number
   payload?: Point
-  onOpen: (id: string) => void
+  onToggle: (tip: Omit<Tip, 'window'>) => void
   label: (level: HeadacheLevel) => string
 }
 
-/** 頭痛レベルの点。レベルに応じた色で描き、タップで記録の詳細を開く（気圧だけの点では描かない） */
-function LevelDot({ cx, cy, payload, onOpen, label }: LevelDotProps) {
+/** 頭痛の点をタップした時に出す吹き出し。位置はグラフの左上からの px */
+interface Tip {
+  id: string
+  x: number
+  y: number
+  chartWidth: number
+  /** 出した時の表示範囲。移動・拡大で点の位置が変わったら出さない */
+  window: string
+}
+
+/** 吹き出しの幅の半分 (px)。グラフの左右からはみ出さない位置に寄せる */
+const TIP_HALF_WIDTH = 90
+
+/** 頭痛レベルの点。レベルに応じた色で描き、タップで吹き出しを出し入れする（気圧だけの点では描かない） */
+function LevelDot({ cx, cy, payload, onToggle, label }: LevelDotProps) {
   if (cx === undefined || cy === undefined || payload?.level === undefined || !payload.id) return null
   const id = payload.id
   const level = payload.level as HeadacheLevel
   return (
-    <g role="button" aria-label={label(level)} style={{ cursor: 'pointer' }} onClick={() => onOpen(id)}>
+    <g
+      role="button"
+      aria-label={label(level)}
+      className="level-dot"
+      style={{ cursor: 'pointer' }}
+      onClick={(e) => {
+        const chartWidth = e.currentTarget.closest('.chart')?.clientWidth ?? 0
+        onToggle({ id, x: cx, y: cy, chartWidth })
+      }}
+    >
       <circle cx={cx} cy={cy} r={HIT_RADIUS} fill="transparent" />
       <circle cx={cx} cy={cy} r={5} fill={LEVEL_COLORS[level]} stroke="#ffffff" strokeWidth={1.5} />
     </g>
@@ -127,6 +148,17 @@ export function PressureChart({ records, medicines, forecast, fetchedAt, now }: 
   const { t, lang } = useI18n()
   const [view, setView] = useState<View>(null)
   const [openId, setOpenId] = useState<string | null>(null)
+  const [tip, setTip] = useState<Tip | null>(null)
+
+  // 吹き出しは、点と吹き出し以外の場所をタップしたら消す（点をもう一度タップした時は、点の側で消す）
+  useEffect(() => {
+    if (!tip) return
+    const close = (e: MouseEvent) => {
+      if (e.target instanceof Element && !e.target.closest('.level-dot, .chart-tip')) setTip(null)
+    }
+    document.addEventListener('click', close)
+    return () => document.removeEventListener('click', close)
+  }, [tip])
 
   // この先の気圧（予報）。わかる範囲（3日先まで）を点線でつなぐ
   const outlook = useMemo(
@@ -205,6 +237,8 @@ export function PressureChart({ records, medicines, forecast, fetchedAt, now }: 
   }, [meds])
 
   const opened = openId ? records.find((r) => r.id === openId) : undefined
+  const windowKey = `${winFrom}-${winTo}`
+  const tipRecord = tip?.window === windowKey ? records.find((r) => r.id === tip.id) : undefined
   const ticks = useMemo(() => chooseTicks({ from: winFrom, to: winTo }), [winFrom, winTo])
   const plottable = useMemo(() => records.filter((r) => r.type === 'headache' || r.pressure !== null).length, [records])
 
@@ -259,7 +293,8 @@ export function PressureChart({ records, medicines, forecast, fetchedAt, now }: 
       </div>
       <div className="chart" ref={setContainer} {...handlers}>
         <ResponsiveContainer width="100%" height={290}>
-          <ComposedChart data={points} margin={{ top: 8, right: 0, bottom: 0, left: -12 }}>
+          {/* accessibilityLayer はグラフ全体をフォーカスできるようにするもので、タップすると黒い枠が出るので切る */}
+          <ComposedChart data={points} margin={{ top: 8, right: 0, bottom: 0, left: -12 }} accessibilityLayer={false}>
             <CartesianGrid strokeDasharray="3 3" opacity={0.3} />
             <XAxis
               dataKey="t"
@@ -282,12 +317,6 @@ export function PressureChart({ records, medicines, forecast, fetchedAt, now }: 
               ticks={[0, 1, 2, 3, 4, 5]}
               tick={{ fontSize: 11 }}
               width={24}
-            />
-            <Tooltip
-              labelFormatter={(v) => new Date(v as number).toLocaleString(LOCALES[lang])}
-              formatter={(v, name) =>
-                name === pressureName || name === aheadName ? [`${Number(v).toFixed(1)} hPa`, name] : [String(v), name]
-              }
             />
             {/* 「今」の位置。ここから右が予報 */}
             {nowInView && (
@@ -339,7 +368,7 @@ export function PressureChart({ records, medicines, forecast, fetchedAt, now }: 
               connectNulls
               dot={
                 <LevelDot
-                  onOpen={setOpenId}
+                  onToggle={(next) => setTip(tip?.id === next.id && tipRecord ? null : { ...next, window: windowKey })}
                   label={(level) =>
                     t('chart.openRecord', { title: t('history.headache', { level, label: t(`level.${level}`) }) })
                   }
@@ -412,6 +441,34 @@ export function PressureChart({ records, medicines, forecast, fetchedAt, now }: 
             ))}
           </ComposedChart>
         </ResponsiveContainer>
+        {tip && tipRecord?.type === 'headache' && (
+          <div
+            className={tip.y < 130 ? 'chart-tip below' : 'chart-tip'}
+            style={{
+              left: Math.max(TIP_HALF_WIDTH, Math.min(tip.x, tip.chartWidth - TIP_HALF_WIDTH)),
+              top: tip.y,
+              width: TIP_HALF_WIDTH * 2,
+            }}
+          >
+            <div>{new Date(tipRecord.ts).toLocaleString(LOCALES[lang])}</div>
+            {tipRecord.pressure !== null && (
+              <div style={{ color: 'var(--accent)' }}>
+                {pressureName} : {tipRecord.pressure.toFixed(1)} hPa
+              </div>
+            )}
+            <div style={{ color: 'var(--danger)' }}>
+              {t('chart.headache')} : {tipRecord.level}
+            </div>
+            <button
+              onClick={() => {
+                setTip(null)
+                setOpenId(tipRecord.id)
+              }}
+            >
+              {t('chart.detail')}
+            </button>
+          </div>
+        )}
       </div>
       <p className="muted small">{t('chart.zoomHint')}</p>
       <ul className="legend">
